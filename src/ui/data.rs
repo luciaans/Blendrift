@@ -158,24 +158,26 @@ fn empty(ui: &mut Ui, app: &mut App) {
         });
     });
     ui.add_space(17.);
-    ui.label(bold("Contoh format file", 18.));
-    ui.label(
-        RichText::new("Gunakan ID unik untuk setiap stockpile dan titik sebagai tanda desimal.")
-            .weak(),
-    );
+    ui.label(bold("Panduan pengisian", 18.));
+    ui.label("Gunakan satu baris untuk setiap stockpile dengan ID yang unik.");
+    ui.label("Masukkan tonase basah dalam ton dan kadar dalam persen. Tulis 12,5% sebagai 12.5.");
     ui.add_space(4.);
-    static EXAMPLE: std::sync::LazyLock<Vec<Stockpile>> = std::sync::LazyLock::new(|| {
-        let file = include_bytes!("../../contoh/stockpile.csv");
-        csv::Reader::from_reader(file.as_slice())
-            .deserialize()
-            .take(2)
-            .flatten()
-            .collect()
+    ui.collapsing(bold("Lihat contoh CSV", 15.), |ui| {
+        card(ui).inner_margin(14).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.add(
+                Label::new(
+                    RichText::new(include_str!("../../contoh/stockpile.csv").trim_end())
+                        .monospace()
+                        .size(14.),
+                )
+                .selectable(true),
+            );
+        });
     });
-    stockpile_table(ui, &EXAMPLE, true);
 }
 
-fn stockpile_table(ui: &mut Ui, piles: &[Stockpile], example: bool) {
+fn stockpile_table(ui: &mut Ui, piles: &[Stockpile]) {
     let bg = if ui.visuals().dark_mode {
         Color32::from_rgb(42, 65, 67)
     } else {
@@ -184,7 +186,7 @@ fn stockpile_table(ui: &mut Ui, piles: &[Stockpile], example: bool) {
     card(ui)
         .inner_margin(Margin::symmetric(14, 6))
         .show(ui, |ui| {
-            let header_h = if example { 56. } else { 36. };
+            let header_h = 36.;
             let pos = ui.next_widget_position();
             ui.painter().rect_filled(
                 Rect::from_min_size(
@@ -202,7 +204,6 @@ fn stockpile_table(ui: &mut Ui, piles: &[Stockpile], example: bool) {
             let width = (ui.available_width() - 60.) / 9.;
             let mut table = TableBuilder::new(ui)
                 .striped(true)
-                .vscroll(!example)
                 .max_scroll_height(340.)
                 .cell_layout(Layout::left_to_right(Align::Center))
                 .column(Column::exact(width * 0.76).clip(true))
@@ -224,17 +225,13 @@ fn stockpile_table(ui: &mut Ui, piles: &[Stockpile], example: bool) {
                 .enumerate()
                 {
                     row.col(|ui| {
-                        ui.vertical_centered(|ui| {
-                            let align = if i >= 2 { Align::Max } else { Align::Min };
-                            ui.with_layout(Layout::top_down(align), |ui| {
-                                ui.spacing_mut().item_spacing.y = 3.;
-                                ui.add_space(if example { 7. } else { 6. });
+                        if i < 2 {
+                            ui.label(bold(*title, 14.));
+                        } else {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.label(bold(*title, 14.));
-                                if example {
-                                    ui.label(RichText::new(FIELDS[i]).size(12.).weak());
-                                }
                             });
-                        });
+                        }
                     });
                 }
             });
@@ -283,7 +280,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 app.filename,
                 app.piles.len()
             ));
-            stockpile_table(ui, &app.piles, false);
+            stockpile_table(ui, &app.piles);
         }
     }
     if let Some(msg) = &app.notice {
