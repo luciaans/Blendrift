@@ -53,7 +53,7 @@ fn field(ui: &mut Ui, value: &mut String, hint: &str, label: &str) -> bool {
     ui.add(
         TextEdit::singleline(value)
             .hint_text(hint)
-            .desired_width(145.)
+            .desired_width(175.)
             .margin(vec2(10., 8.)),
     )
     .on_hover_text(label)
@@ -64,7 +64,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     title(
         ui,
         "Target campuran",
-        "Langkah 2 dari 3   /   Gunakan titik untuk desimal. Kosongkan batas yang tidak berlaku.",
+        "Isi tonase dan batas mutu. Gunakan titik untuk desimal.",
     );
     let f = &mut app.form;
     let mut changed = false;
@@ -89,7 +89,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             .min_col_width((ui.available_width() - 62.) / 3.)
             .show(ui, |ui| {
                 for label in ["Parameter", "Batas (%)", "Margin (poin %)"] {
-                    ui.strong(label);
+                    ui.label(bold(label, 15.));
                 }
                 ui.end_row();
                 for (i, label) in [
@@ -126,7 +126,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         if ui.button("←   Data").clicked() {
             app.page = Page::Data;
         }
-        if ui.add(primary("Hitung campuran   →")).clicked() {
+        if primary(ui, "Hitung campuran   →").clicked() {
             app.calculate();
         }
     });

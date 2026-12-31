@@ -7,7 +7,7 @@ edition = "2024"
 calamine = "0.41.0"
 csv = "1.4.0"
 eframe = "0.38.1"
-egui_extras = "0.38.1"
+egui_extras = { version = "0.38.1", features = ["image"] }
 egui_plot = "0.39.0"
 good_lp = { version = "1.16.0", default-features = false, features = ["microlp"] }
 rfd = "0.18.0"

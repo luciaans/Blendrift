@@ -44,7 +44,7 @@ fn quality(ui: &mut Ui, t: &Target, b: &BlendResult) {
         .spacing([26., 6.])
         .show(ui, |ui| {
             for heading in ["Parameter", "Hasil", "Batas dipakai", "Status"] {
-                ui.strong(heading);
+                ui.label(bold(heading, 14.));
             }
             ui.end_row();
             for (p, value) in [
@@ -82,7 +82,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             "⚠  Hasil kedaluwarsa",
             "Data atau target berubah. Hitung ulang untuk melihat hasil terbaru.",
         );
-        if ui.add(primary("Kembali")).clicked() {
+        if primary(ui, "Kembali").clicked() {
             app.page = if app.piles.is_empty() {
                 Page::Data
             } else {
@@ -92,7 +92,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         return;
     }
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Hasil campuran").size(28.).strong());
+        ui.label(bold("Hasil campuran", 28.));
         if out.trips.is_some() {
             ui.selectable_value(&mut app.show_trips, false, "Optimasi");
             ui.selectable_value(&mut app.show_trips, true, "Daftar muat");
@@ -116,10 +116,14 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         Some(_) => "✓  LOLOS MUTU",
         None => "✓  LOLOS SEMUA TARGET",
     };
-    ui.strong(format!(
-        "{status}     /     {:.2} t basah     /     {:.2} t kering",
-        b.wet_t, b.dry_t
-    ));
+    ui.horizontal(|ui| {
+        ui.label(bold(status, 15.));
+        ui.separator();
+        ui.label(format!(
+            "{:.2} t basah    ·    {:.2} t kering",
+            b.wet_t, b.dry_t
+        ));
+    });
     if let Some(p) = plan {
         ui.label(format!(
             "{} rit   ·   Selisih {:+.2} t dari target {:.2} t",
@@ -136,7 +140,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         quality(ui, &out.target, b);
     });
     ui.add_space(4.);
-    ui.strong("Porsi stockpile");
+    ui.label(bold("Porsi stockpile", 17.));
     card(ui).show(ui, |ui| {
         ui.set_width(ui.available_width());
         let mut bars = Vec::new();
@@ -177,7 +181,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             .header(26., |mut row| {
                 for label in ["Stockpile", "Basah (t)", "Kering (t)", "Porsi (%)", "Rit"] {
                     row.col(|ui| {
-                        ui.strong(label);
+                        ui.label(bold(label, 14.));
                     });
                 }
             })

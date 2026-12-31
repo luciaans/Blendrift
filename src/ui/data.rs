@@ -24,114 +24,107 @@ fn template(app: &mut App) {
 
 fn actions(ui: &mut Ui, app: &mut App) {
     ui.horizontal(|ui| {
-        if ui.add(primary("↑   Impor file")).clicked()
+        if primary(ui, "\u{e898}   Impor file").clicked()
             && let Some(path) = FileDialog::new()
                 .add_filter("Stockpile", &["csv", "xlsx"])
                 .pick_file()
         {
             app.load(&path);
         }
-        if ui.button("↓   Unduh template").clicked() {
+        if ui
+            .add(Button::new("\u{e896}   Unduh template").min_size(vec2(0., 40.)))
+            .clicked()
+        {
             template(app);
         }
     });
 }
 
-fn landscape(ui: &Ui, r: Rect) {
-    let p = ui.painter().with_clip_rect(r);
-    let pt = |x: f32, y: f32| pos2(r.right() + x, r.bottom() + y);
-    p.circle_filled(pt(-116., -158.), 45., Color32::from_rgb(238, 174, 113));
-    for (path, color) in [
-        (
-            &[
-                (-410., 0.),
-                (-310., -60.),
-                (-280., -60.),
-                (-205., -143.),
-                (-115., -73.),
-                (-20., -150.),
-                (0., -150.),
-            ][..],
-            Color32::from_rgb(226, 191, 160),
-        ),
-        (
-            &[
-                (-355., 0.),
-                (-280., -45.),
-                (-210., -45.),
-                (-187., -70.),
-                (-132., -70.),
-                (-110., -96.),
-                (-58., -96.),
-                (-33., -127.),
-                (0., -127.),
-            ],
-            COPPER,
-        ),
-        (
-            &[
-                (-290., 0.),
-                (-260., -20.),
-                (-162., -20.),
-                (-145., -43.),
-                (-86., -43.),
-                (-65., -70.),
-                (0., -70.),
-            ],
-            Color32::from_rgb(115, 66, 43),
-        ),
-    ] {
-        for pair in path.windows(2) {
-            let [(x, y), (a, b)] = [pair[0], pair[1]];
-            p.add(Shape::convex_polygon(
-                vec![pt(x, y), pt(a, b), pt(a, 0.), pt(x, 0.)],
-                color,
-                Stroke::NONE,
-            ));
-        }
-    }
-    for x in [-218., -182.] {
-        p.circle_filled(pt(x, -54.), 9., INK);
-        p.circle_filled(pt(x, -54.), 4., Color32::LIGHT_GRAY);
-    }
-    p.rect_filled(Rect::from_min_max(pt(-230., -76.), pt(-190., -60.)), 2, INK);
-    p.rect_filled(Rect::from_min_max(pt(-188., -80.), pt(-171., -60.)), 2, INK);
-    p.rect_filled(
-        Rect::from_min_max(pt(-185., -77.), pt(-174., -69.)),
-        1,
-        PALE,
+fn empty(ui: &mut Ui, app: &mut App) {
+    let width = ui.available_width();
+    let h = (width * 0.28).clamp(228., 300.);
+    card(ui).inner_margin(0).show(ui, |ui| {
+        ui.set_width(width - 2.);
+        ui.set_min_height(h);
+        let rect = ui.min_rect();
+        let split = rect.left() + rect.width() * 0.48;
+        let image = Rect::from_min_max(pos2(split, rect.top()), rect.max);
+        let aspect = image.aspect_ratio() / 2.;
+        let extent = vec2(aspect.min(1.), aspect.recip().min(1.));
+        Image::new(include_image!("../../assets/haul.png"))
+            .uv(Rect::from_center_size(pos2(0.5, 0.5), extent))
+            .corner_radius(CornerRadius {
+                ne: 10,
+                se: 10,
+                ..Default::default()
+            })
+            .paint_at(ui, image);
+        let content = Rect::from_min_max(
+            rect.min + vec2(24., (h - 124.) / 2.),
+            image.left_bottom() - vec2(12., 0.),
+        );
+        ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
+            ui.label(bold("Impor data laboratorium", 21.));
+            ui.label(
+                "Pilih file CSV atau Excel (.xlsx) berisi tonase, kadar air, dan kadar oksida.",
+            );
+            ui.add_space(12.);
+            actions(ui, app);
+        });
+    });
+    ui.add_space(17.);
+    ui.label(bold("Contoh format file", 18.));
+    ui.label(
+        RichText::new("Gunakan ID unik untuk setiap stockpile dan titik sebagai tanda desimal.")
+            .weak(),
     );
+    ui.add_space(4.);
+    card(ui).inner_margin(14).show(ui, |ui| {
+        let w = ui.available_width() - 72.;
+        TableBuilder::new(ui)
+            .striped(true)
+            .vscroll(false)
+            .cell_layout(Layout::left_to_right(Align::Center))
+            .column(Column::exact(w * 0.07))
+            .column(Column::remainder())
+            .column(Column::exact(w * 0.18))
+            .column(Column::exact(w * 0.15))
+            .columns(Column::exact(w * 0.14), 3)
+            .header(30., |mut row| {
+                for name in FIELDS {
+                    row.col(|ui| {
+                        ui.label(bold(name, 13.));
+                    });
+                }
+            })
+            .body(|mut body| {
+                let example = include_bytes!("../../contoh/stockpile.csv");
+                for record in csv::Reader::from_reader(example.as_slice())
+                    .records()
+                    .take(2)
+                    .flatten()
+                {
+                    body.row(30., |mut row| {
+                        for value in &record {
+                            row.col(|ui| {
+                                ui.label(value);
+                            });
+                        }
+                    });
+                }
+            });
+    });
+    ui.weak("Tonase dalam ton basah. Kadar air dan oksida dalam persen.");
 }
 
 pub fn show(ui: &mut Ui, app: &mut App) {
     title(
         ui,
         "Data stockpile",
-        "Langkah 1 dari 3   /   Periksa stok dan kadar bahan sebelum menentukan target.",
+        "Periksa stok dan kadar bahan sebelum menentukan target campuran.",
     );
     if app.piles.is_empty() {
-        card(ui).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.set_min_height(235.);
-            let r = ui.max_rect();
-            landscape(ui, Rect::from_min_size(r.min, vec2(r.width(), 235.)));
-            ui.add_space(26.);
-            ui.label(RichText::new("Mulai dari data lab").size(23.).strong());
-            ui.label("Pilih file CSV atau XLSX berisi data stockpile.");
-            ui.label("Gunakan template jika belum punya file.");
-            ui.add_space(14.);
-            actions(ui, app);
-        });
-        ui.add_space(10.);
-        ui.label(RichText::new("Format data").size(18.).strong());
-        ui.label("Satu baris per stockpile. Gunakan ID unik dan titik untuk desimal.");
-        ui.label("Tonase dalam ton basah. Kadar air dan oksida dalam persen.");
-        ui.add_space(6.);
-        ui.horizontal_wrapped(|ui| {
-            for name in FIELDS {
-                ui.monospace(name);
-            }
-        });
+        empty(ui, app);
     } else {
         actions(ui, app);
         if !app.piles.is_empty() {
@@ -160,7 +153,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                             "Fe₂O₃ %",
                         ] {
                             row.col(|ui| {
-                                ui.strong(label);
+                                ui.label(bold(label, 14.));
                             });
                         }
                     })
@@ -191,15 +184,14 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     if let Some(msg) = &app.notice {
         ui.label(msg);
     }
-    ui.add_space(12.);
-    ui.horizontal(|ui| {
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if ui
-                .add_enabled(!app.piles.is_empty(), primary("Lanjut ke target   →"))
-                .clicked()
-            {
-                app.page = Page::Target;
-            }
-        })
-    });
+    if !app.piles.is_empty() {
+        ui.add_space(10.);
+        ui.horizontal(|ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary(ui, "Lanjut ke target   →").clicked() {
+                    app.page = Page::Target;
+                }
+            })
+        });
+    }
 }

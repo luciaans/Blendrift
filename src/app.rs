@@ -115,6 +115,7 @@ mod tests {
             output.textures_delta.clear();
             assert!(!output.shapes.is_empty());
         };
+        render(&mut App::default());
         let mut app = example();
         render(&mut app);
         app.page = Page::Target;

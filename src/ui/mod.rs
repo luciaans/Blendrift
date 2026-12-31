@@ -6,117 +6,214 @@ use crate::app::{App, Page};
 use eframe::egui::*;
 
 const COPPER: Color32 = Color32::from_rgb(184, 103, 46);
-const INK: Color32 = Color32::from_rgb(31, 36, 38);
-const PALE: Color32 = Color32::from_rgb(247, 246, 242);
+const INK: Color32 = Color32::from_rgb(22, 39, 41);
+const PALE: Color32 = Color32::from_rgb(246, 246, 242);
+const PEACH: Color32 = Color32::from_rgb(255, 179, 116);
+
+fn bold(text: impl Into<String>, size: f32) -> RichText {
+    RichText::new(text).font(FontId::new(size, FontFamily::Name("heading".into())))
+}
 
 pub fn configure(ctx: &Context) {
+    egui_extras::install_image_loaders(ctx);
+    let mut fonts = FontDefinitions::default();
+    let fallback = fonts.families[&FontFamily::Proportional].clone();
+    let windows =
+        std::path::PathBuf::from(std::env::var_os("WINDIR").unwrap_or_default()).join("Fonts");
+    for (family, file) in [
+        (FontFamily::Proportional, "segoeui.ttf"),
+        (FontFamily::Name("heading".into()), "seguisb.ttf"),
+    ] {
+        let mut list = fallback.clone();
+        for name in [file, "segmdl2.ttf"] {
+            if let Ok(bytes) = std::fs::read(windows.join(name)) {
+                fonts
+                    .font_data
+                    .insert(name.into(), FontData::from_owned(bytes).into());
+                list.insert(0, name.into());
+            }
+        }
+        fonts.families.insert(family, list);
+    }
+    ctx.set_fonts(fonts);
     ctx.set_theme(Theme::Light);
     for theme in [Theme::Light, Theme::Dark] {
         ctx.style_mut_of(theme, |s| {
-            s.spacing.item_spacing = vec2(12., 10.);
-            s.spacing.button_padding = vec2(16., 10.);
+            let dark = theme == Theme::Dark;
+            s.spacing.item_spacing = vec2(12., 9.);
+            s.spacing.button_padding = vec2(16., 9.);
             s.spacing.interact_size.y = 32.;
             s.text_styles
                 .insert(TextStyle::Body, FontId::proportional(15.));
-            s.text_styles
-                .insert(TextStyle::Button, FontId::proportional(15.));
-            s.visuals.selection.bg_fill = COPPER;
-            s.visuals.selection.stroke = Stroke::new(1., Color32::WHITE);
-            s.visuals.panel_fill = if theme == Theme::Light { PALE } else { INK };
-            s.visuals.override_text_color = Some(if theme == Theme::Light { INK } else { PALE });
-            s.visuals.weak_text_color = Some(Color32::from_gray(if theme == Theme::Light {
-                95
+            s.text_styles.insert(
+                TextStyle::Button,
+                FontId::new(15., FontFamily::Name("heading".into())),
+            );
+            let v = &mut s.visuals;
+            v.panel_fill = if dark {
+                Color32::from_rgb(16, 28, 30)
             } else {
-                195
-            }));
+                PALE
+            };
+            v.window_fill = if dark {
+                Color32::from_rgb(29, 45, 47)
+            } else {
+                Color32::WHITE
+            };
+            v.extreme_bg_color = if dark {
+                INK
+            } else {
+                Color32::from_rgb(249, 250, 249)
+            };
+            v.faint_bg_color = if dark {
+                Color32::from_white_alpha(10)
+            } else {
+                Color32::from_black_alpha(8)
+            };
+            v.override_text_color = Some(if dark { PALE } else { INK });
+            v.weak_text_color = Some(if dark {
+                Color32::from_rgb(183, 200, 200)
+            } else {
+                Color32::from_rgb(81, 100, 101)
+            });
+            v.selection.bg_fill = if dark {
+                Color32::from_rgb(108, 62, 34)
+            } else {
+                Color32::from_rgb(250, 225, 204)
+            };
+            v.selection.stroke = Stroke::new(1., COPPER);
+            let edge = if dark {
+                Color32::from_rgb(61, 81, 82)
+            } else {
+                Color32::from_rgb(213, 221, 218)
+            };
+            v.widgets.noninteractive.bg_stroke = Stroke::new(1., edge);
+            for (w, fill, line) in [
+                (&mut v.widgets.inactive, v.window_fill, edge),
+                (&mut v.widgets.hovered, v.extreme_bg_color, COPPER),
+                (&mut v.widgets.active, v.selection.bg_fill, COPPER),
+            ] {
+                w.weak_bg_fill = fill;
+                w.bg_fill = fill;
+                w.bg_stroke = Stroke::new(1., line);
+                w.corner_radius = 6.into();
+                w.expansion = 0.;
+            }
         });
     }
 }
 
 fn card(ui: &Ui) -> Frame {
     Frame::new()
-        .corner_radius(12)
-        .inner_margin(22)
-        .fill(if ui.visuals().dark_mode {
-            Color32::from_gray(46)
-        } else {
-            Color32::WHITE
-        })
-        .stroke(Stroke::new(1., ui.visuals().faint_bg_color))
+        .corner_radius(10)
+        .inner_margin(20)
+        .fill(ui.visuals().window_fill)
+        .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
 }
 
-fn primary(title: &str) -> Button<'_> {
-    Button::new(RichText::new(title).strong().color(Color32::WHITE))
-        .fill(COPPER)
-        .corner_radius(7)
-        .min_size(vec2(140., 40.))
+fn primary(ui: &mut Ui, title: &str) -> Response {
+    ui.scope(|ui| {
+        let v = ui.visuals_mut();
+        for (w, fill) in [
+            (&mut v.widgets.inactive, Color32::from_rgb(163, 76, 24)),
+            (&mut v.widgets.hovered, Color32::from_rgb(186, 88, 27)),
+            (&mut v.widgets.active, Color32::from_rgb(128, 57, 17)),
+        ] {
+            w.weak_bg_fill = fill;
+            w.bg_stroke = Stroke::NONE;
+        }
+        ui.add(Button::new(bold(title, 15.).color(Color32::WHITE)).min_size(vec2(128., 40.)))
+    })
+    .inner
 }
 
 fn title(ui: &mut Ui, title: &str, description: &str) {
-    ui.label(RichText::new(title).size(30.).strong());
+    ui.label(bold(title, 30.));
     ui.label(RichText::new(description).weak());
-    ui.add_space(12.);
+    ui.add_space(14.);
 }
 
 fn sidebar(ui: &mut Ui, app: &mut App) {
-    ui.visuals_mut().override_text_color = Some(Color32::WHITE);
+    ui.visuals_mut().override_text_color = Some(PALE);
     ui.add_space(10.);
     ui.horizontal(|ui| {
         let (r, _) = ui.allocate_exact_size(vec2(32., 34.), Sense::hover());
-        for i in 0..3 {
-            let y = r.top() + 6. + i as f32 * 9.;
-            let x = r.left();
+        for (i, c) in [PEACH, COPPER, Color32::from_rgb(144, 75, 39)]
+            .into_iter()
+            .enumerate()
+        {
+            let pt = |x, y| r.min + vec2(x, y + i as f32 * 10.);
             ui.painter().add(Shape::convex_polygon(
-                vec![
-                    pos2(x, y),
-                    pos2(x + 16., y - 6.),
-                    pos2(x + 32., y),
-                    pos2(x + 16., y + 6.),
-                ],
-                [
-                    Color32::from_rgb(241, 178, 126),
-                    COPPER,
-                    Color32::from_rgb(135, 74, 39),
-                ][i],
+                vec![pt(0., 6.), pt(21., 0.), pt(32., 5.), pt(11., 11.)],
+                c,
                 Stroke::NONE,
             ));
         }
-        ui.label(RichText::new("Blendrift").size(24.).color(Color32::WHITE));
+        ui.label(bold("Blendrift", 25.).color(PALE));
     });
     ui.add_space(44.);
     ui.label(
-        RichText::new("   PERENCANAAN")
-            .size(11.)
-            .color(Color32::LIGHT_GRAY),
+        bold("  PERENCANAAN", 11.)
+            .extra_letter_spacing(1.3)
+            .color(Color32::from_rgb(160, 181, 181)),
     );
-    for (page, label, enabled) in [
-        (Page::Data, "  1     Data", true),
-        (Page::Target, "  2     Target", !app.piles.is_empty()),
-        (Page::Result, "  3     Hasil", app.output.is_some()),
+    ui.add_space(2.);
+    let v = ui.visuals_mut();
+    v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
+    v.widgets.hovered.weak_bg_fill = Color32::from_white_alpha(21);
+    v.widgets.active.weak_bg_fill = Color32::from_white_alpha(36);
+    for (page, label, num, enabled) in [
+        (Page::Data, "\u{e80a}    Data", "01", true),
+        (
+            Page::Target,
+            "\u{e9d2}    Target",
+            "02",
+            !app.piles.is_empty(),
+        ),
+        (
+            Page::Result,
+            "\u{e9d9}    Hasil",
+            "03",
+            app.output.is_some(),
+        ),
     ] {
         let active = app.page == page;
-        let button = Button::new(RichText::new(label).size(16.).color(Color32::WHITE))
-            .fill(if active { COPPER } else { Color32::TRANSPARENT })
+        let mut button = Button::new(bold(label, 16.).color(if active { PEACH } else { PALE }))
+            .right_text(bold(num, 12.).color(if active { PEACH } else { Color32::LIGHT_GRAY }))
             .stroke(Stroke::NONE)
-            .corner_radius(8)
-            .min_size(vec2(ui.available_width(), 46.))
-            .right_text("");
-        if ui.add_enabled(enabled, button).clicked() {
+            .min_size(vec2(ui.available_width(), 46.));
+        if active {
+            button = button.fill(Color32::from_rgb(46, 65, 65));
+        }
+        let response = ui.add_enabled(enabled, button);
+        if active {
+            ui.painter().rect_filled(
+                Rect::from_center_size(response.rect.left_center() + vec2(2., 0.), vec2(3., 24.)),
+                2,
+                PEACH,
+            );
+        }
+        if response.clicked() {
             app.page = page;
         }
     }
     ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
         ui.label(
-            RichText::new(concat!("Blendrift   /   v", env!("CARGO_PKG_VERSION")))
+            RichText::new(concat!("   Blendrift    v", env!("CARGO_PKG_VERSION")))
                 .small()
                 .color(Color32::LIGHT_GRAY),
         );
         let dark = ui.visuals().dark_mode;
+        let text = if dark {
+            "\u{e706}   Tema terang"
+        } else {
+            "\u{e708}   Tema gelap"
+        };
         if ui
             .add(
-                Button::new(if dark { "Tema terang" } else { "Tema gelap" })
-                    .fill(Color32::from_gray(57))
-                    .stroke(Stroke::NONE),
+                Button::new(text)
+                    .stroke(Stroke::new(1., Color32::from_white_alpha(45)))
+                    .min_size(vec2(ui.available_width(), 40.)),
             )
             .clicked()
         {
@@ -130,11 +227,7 @@ pub fn draw(ui: &mut Ui, app: &mut App) {
     Panel::left("menu")
         .exact_size(218.)
         .resizable(false)
-        .frame(
-            Frame::new()
-                .fill(Color32::from_rgb(28, 33, 35))
-                .inner_margin(20),
-        )
+        .frame(Frame::new().fill(INK).inner_margin(16))
         .show(ui, |ui| sidebar(ui, app));
     CentralPanel::default()
         .frame(Frame::new().fill(ui.visuals().panel_fill).inner_margin(32))
