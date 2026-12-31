@@ -4,7 +4,7 @@ use csv::StringRecord;
 use std::path::Path;
 use thiserror::Error;
 
-const FIELDS: [&str; 7] = [
+pub const FIELDS: [&str; 7] = [
     "id",
     "nama",
     "tonase_basah_t",

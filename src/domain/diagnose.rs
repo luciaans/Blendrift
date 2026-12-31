@@ -1,6 +1,6 @@
 use super::{EPS, Error, Parameter, Quality, Stockpile, Target, optimize::solve};
 
-pub(super) fn gaps(target: &Target, q: Quality) -> Vec<(Parameter, f64)> {
+pub fn gaps(target: &Target, q: Quality) -> Vec<(Parameter, f64)> {
     target
         .limits()
         .filter_map(|(param, limit)| {

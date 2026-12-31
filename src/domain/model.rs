@@ -61,7 +61,7 @@ impl Parameter {
 }
 
 impl Target {
-    pub(super) fn limits(&self) -> impl Iterator<Item = (Parameter, f64)> {
+    pub fn limits(&self) -> impl Iterator<Item = (Parameter, f64)> {
         use Parameter::*;
         [
             Some((Al, self.al_min + self.margin.al)),

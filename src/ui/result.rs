@@ -1,0 +1,203 @@
+use super::*;
+use blendrift::domain::{self, BlendResult, Error, Parameter, Target};
+use egui_extras::{Column, TableBuilder};
+use egui_plot::{Bar, BarChart, Plot};
+
+fn name(p: Parameter) -> &'static str {
+    match p {
+        Parameter::Al => "Al₂O₃",
+        Parameter::Si => "R-SiO₂",
+        Parameter::Fe => "Fe₂O₃",
+        Parameter::Water => "Air",
+    }
+}
+
+pub fn explain(error: Error) -> String {
+    match error {
+        Error::Infeasible(gaps) => {
+            let details = gaps
+                .into_iter()
+                .map(|(p, v)| {
+                    format!(
+                        "{} {} {v:.2} poin persen",
+                        name(p),
+                        if p == Parameter::Al {
+                            "kurang"
+                        } else {
+                            "berlebih"
+                        }
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("Target tidak tercapai. Salah satu kompromi terdekat: {details}.")
+        }
+        _ => error.to_string(),
+    }
+}
+
+fn quality(ui: &mut Ui, t: &Target, b: &BlendResult) {
+    let q = b.quality;
+    let gaps = domain::gaps(t, q);
+    Grid::new("mutu")
+        .min_col_width((ui.available_width() - 80.) / 4.)
+        .spacing([26., 6.])
+        .show(ui, |ui| {
+            for heading in ["Parameter", "Hasil", "Batas dipakai", "Status"] {
+                ui.strong(heading);
+            }
+            ui.end_row();
+            for (p, value) in [
+                (Parameter::Al, q.al),
+                (Parameter::Si, q.si),
+                (Parameter::Fe, q.fe),
+                (Parameter::Water, q.water),
+            ] {
+                ui.label(name(p));
+                ui.label(format!("{value:.2}%"));
+                if let Some((_, limit)) = t.limits().find(|(param, _)| *param == p) {
+                    let op = if p == Parameter::Al { "≥" } else { "≤" };
+                    ui.label(format!("{op} {limit:.2}%"));
+                    ui.label(if gaps.iter().any(|(param, _)| *param == p) {
+                        "⚠ Tidak lolos"
+                    } else {
+                        "✓ Lolos"
+                    });
+                } else {
+                    ui.label("—");
+                    ui.weak("Tanpa batas");
+                }
+                ui.end_row();
+            }
+        });
+}
+
+pub fn show(ui: &mut Ui, app: &mut App) {
+    let Some(out) = &app.output else {
+        return;
+    };
+    if app.stale {
+        title(
+            ui,
+            "⚠  Hasil kedaluwarsa",
+            "Data atau target berubah. Hitung ulang untuk melihat hasil terbaru.",
+        );
+        if ui.add(primary("Kembali")).clicked() {
+            app.page = if app.piles.is_empty() {
+                Page::Data
+            } else {
+                Page::Target
+            };
+        }
+        return;
+    }
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Hasil campuran").size(28.).strong());
+        if out.trips.is_some() {
+            ui.selectable_value(&mut app.show_trips, false, "Optimasi");
+            ui.selectable_value(&mut app.show_trips, true, "Daftar muat");
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add_enabled(false, Button::new("Ekspor Excel"))
+                .on_disabled_hover_text("Ekspor belum tersedia.");
+        });
+    });
+    let plan = match &out.trips {
+        Some(Ok(plan)) if app.show_trips => Some(plan),
+        Some(Err(e)) if app.show_trips => {
+            ui.label(format!("⚠  Daftar muat tidak tersedia. {e}"));
+            return;
+        }
+        _ => None,
+    };
+    let b = plan.map_or(&out.blend, |p| &p.blend);
+    let status = match plan {
+        Some(p) if !p.passed => "⚠  TIDAK LOLOS MUTU",
+        Some(_) => "✓  LOLOS MUTU",
+        None => "✓  LOLOS SEMUA TARGET",
+    };
+    ui.strong(format!(
+        "{status}     /     {:.2} t basah     /     {:.2} t kering",
+        b.wet_t, b.dry_t
+    ));
+    if let Some(p) = plan {
+        ui.label(format!(
+            "{} rit   ·   Selisih {:+.2} t dari target {:.2} t",
+            p.counts.iter().sum::<u64>(),
+            p.delta_t,
+            out.target.wet_t
+        ));
+        if !p.passed {
+            ui.label("⚠  Jangan gunakan daftar muat ini. Ubah kapasitas atau target.");
+        }
+    }
+    card(ui).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        quality(ui, &out.target, b);
+    });
+    ui.add_space(4.);
+    ui.strong("Porsi stockpile");
+    card(ui).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        let mut bars = Vec::new();
+        for (i, (p, &x)) in app.piles.iter().zip(&b.amounts).enumerate() {
+            bars.push(
+                Bar::new(i as f64, 100. * x / b.wet_t)
+                    .name(&p.id)
+                    .fill(COPPER)
+                    .width(0.5),
+            );
+        }
+        Plot::new("porsi")
+            .height(120.)
+            .allow_drag(false)
+            .allow_zoom(false)
+            .allow_boxed_zoom(false)
+            .show_background(false)
+            .allow_scroll(false)
+            .include_y(0.)
+            .include_y(100.)
+            .show_grid([false, true])
+            .x_axis_formatter(|mark, _| {
+                if mark.value.fract() != 0. || mark.value < 0. {
+                    return String::new();
+                }
+                app.piles
+                    .get(mark.value as usize)
+                    .map_or_else(String::new, |p| p.id.clone())
+            })
+            .show(ui, |plot| {
+                plot.bar_chart(BarChart::new("Porsi (%)", bars).color(COPPER))
+            });
+        TableBuilder::new(ui)
+            .striped(true)
+            .max_scroll_height(265.)
+            .column(Column::remainder().clip(true))
+            .columns(Column::exact(115.), 4)
+            .header(26., |mut row| {
+                for label in ["Stockpile", "Basah (t)", "Kering (t)", "Porsi (%)", "Rit"] {
+                    row.col(|ui| {
+                        ui.strong(label);
+                    });
+                }
+            })
+            .body(|body| {
+                body.rows(26., app.piles.len(), |mut row| {
+                    let i = row.index();
+                    let pile = &app.piles[i];
+                    let x = b.amounts[i];
+                    for text in [
+                        format!("{} · {}", pile.id, pile.nama),
+                        format!("{x:.2}"),
+                        format!("{:.2}", x * (1. - pile.kadar_air_pct / 100.)),
+                        format!("{:.2}", 100. * x / b.wet_t),
+                        plan.map_or_else(|| "—".into(), |p| p.counts[i].to_string()),
+                    ] {
+                        row.col(|ui| {
+                            ui.label(&text).on_hover_text(&text);
+                        });
+                    }
+                })
+            });
+    });
+}
