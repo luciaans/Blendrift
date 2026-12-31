@@ -52,52 +52,88 @@ fn stockpile_sketch(ui: &Ui, rect: Rect) {
     } else {
         COPPER
     };
+    // Bidang survei isometrik dengan garis utama setiap empat petak.
+    let grid = |u: f32, v: f32| point(13. * (u - v), 22. + 5. * (u + v));
+    let front = grid(8., 8.);
+    for side in [-1., 1.] {
+        let edge = point(side * 208., 22.);
+        let depth = vec2(0., 6. * scale);
+        painter.add(Shape::convex_polygon(
+            vec![edge, front, front + depth, edge + depth],
+            paper.blend(line.gamma_multiply(if side > 0. { 0.21 } else { 0.10 })),
+            Stroke::new(0.8, line.gamma_multiply(0.45)),
+        ));
+    }
     for i in -8..=8 {
-        let x = i as f32 * 13.;
-        for side in [-1., 1.] {
+        let stroke = if i % 4 == 0 {
+            Stroke::new(0.9, line.gamma_multiply(0.44))
+        } else {
+            Stroke::new(0.6, line.gamma_multiply(0.23))
+        };
+        let k = i as f32;
+        painter.line_segment([grid(k, -8.), grid(k, 8.)], stroke);
+        painter.line_segment([grid(-8., k), grid(8., k)], stroke);
+        let tick = vec2(0., scale * if i % 4 == 0 { 6. } else { 2.5 });
+        for edge in [grid(k, 8.), grid(8., k)] {
             painter.line_segment(
-                [
-                    point(x - 104., 30. + side * (x + 104.) * 0.36),
-                    point(x + 104., 30. + side * (x - 104.) * 0.36),
-                ],
-                Stroke::new(0.7, line.gamma_multiply(0.27)),
+                [edge, edge + tick],
+                Stroke::new(0.9, line.gamma_multiply(0.6)),
             );
         }
     }
-    for (label, x, y, radius, height, color) in [
-        ("B", 75., 12., 95., 58., line),
-        ("A", -60., 46., 114., 94., accent),
+
+    for (label, x, y, radius, height, color, side) in [
+        ("B", 67., 18., 84., 60., line, 1.),
+        ("A", -56., 26., 94., 86., accent, -1.),
     ] {
         let levels = (height / 5.) as usize;
+        let top = point(x + side * 12., y - height);
         for level in 0..=levels {
             let t = level as f32 / levels as f32;
-            let ring = (0..72)
-                .map(|i| {
-                    let a = i as f32 * std::f32::consts::TAU / 72.;
-                    let r = radius
-                        * (1. - 0.87 * t)
-                        * (1. + 0.055 * (3. * a + t + x).sin() + 0.025 * (5. * a - t).cos());
-                    point(
-                        x + r * a.cos() - 14. * t,
-                        y + r * 0.38 * a.sin() - height * t,
-                    )
-                })
-                .collect();
-            painter.add(Shape::convex_polygon(
-                ring,
-                paper.blend(color.gamma_multiply(0.10)),
-                Stroke::new(1., color),
-            ));
+            let center = point(x + side * 12. * t, y - height * t);
+            let mut ring = Vec::with_capacity(72);
+            let mut mesh = Mesh::default();
+            mesh.colored_vertex(center, paper.blend(color.gamma_multiply(0.08)));
+            for i in 0..72 {
+                let a = i as f32 * std::f32::consts::TAU / 72.;
+                let ridge = (3. * a + side * 1.3 + t).sin();
+                let r =
+                    radius * (1. - 0.82 * t) * (1. + 0.085 * ridge + 0.045 * (5. * a - t).cos());
+                let p = center + vec2(r * a.cos(), r * 0.34 * a.sin()) * scale;
+                ring.push(p);
+                let shade = (0.27 + 0.19 * a.cos() + 0.065 * ridge - 0.09 * t).max(0.04);
+                mesh.colored_vertex(p, paper.blend(color.gamma_multiply(shade)));
+                mesh.add_triangle(0, i + 1, (i + 1) % 72 + 1);
+            }
+            if level == 0 {
+                let shadow = ring.iter().map(|p| *p + vec2(7., 4.) * scale).collect();
+                painter.add(Shape::convex_polygon(
+                    shadow,
+                    line.gamma_multiply(0.14),
+                    Stroke::NONE,
+                ));
+            }
+            painter.add(Shape::mesh(mesh));
+            let major = level % 4 == 0 || level == levels;
+            let stroke = if major {
+                Stroke::new(1.3, color)
+            } else {
+                Stroke::new(0.85, color.gamma_multiply(0.78))
+            };
+            painter.add(Shape::closed_line(ring, stroke));
         }
-        let top = point(x - 14., y - height);
-        painter.circle_filled(top, 2.5, color);
-        painter.line_segment([top, top - vec2(0., 24.)], Stroke::new(1., color));
+        let bend = top + vec2(side * 32., -30.) * scale;
+        let tag = bend + vec2(side * 34., 0.) * scale;
+        painter.add(Shape::line(vec![top, bend, tag], Stroke::new(1., color)));
+        painter.circle(top, 5. * scale, paper, Stroke::new(1., color));
+        painter.circle_filled(top, 2.4 * scale, color);
+        painter.circle_filled(tag, 11. * scale, color);
         painter.text(
-            top - vec2(0., 27.),
-            Align2::CENTER_BOTTOM,
+            tag,
+            Align2::CENTER_CENTER,
             label,
-            FontId::monospace(14.),
-            color,
+            FontId::new(14. * scale, FontFamily::Name("heading".into())),
+            paper,
         );
     }
 }
