@@ -81,6 +81,33 @@ fn stok_kurang() -> TestResult {
 }
 
 #[test]
+fn stok_desimal_dan_toleransi() -> TestResult {
+    let mut piles = data()?;
+    piles[0].tonase_basah_t = 0.7;
+    piles[1].tonase_basah_t = 0.1;
+    for wet_t in [0.8, 0.8000005] {
+        let t = Target { wet_t, ..target() };
+        let result = optimize(&piles, &t)?;
+        assert_abs_diff_eq!(result.wet_t, wet_t, epsilon = 1e-6);
+        assert!(result.amounts[0] <= 0.7 && result.amounts[1] <= 0.1);
+    }
+    let t = Target {
+        wet_t: 0.800002,
+        ..target()
+    };
+    let Err(Error::Shortage(missing)) = optimize(&piles, &t) else {
+        panic!("Kekurangan di atas toleransi harus ditolak");
+    };
+    assert_abs_diff_eq!(missing, 0.000002, epsilon = 1e-12);
+    let tiny = Target {
+        wet_t: 0.0000005,
+        ..target()
+    };
+    assert!(matches!(optimize(&[], &tiny), Err(Error::Shortage(_))));
+    Ok(())
+}
+
+#[test]
 fn rit_30_t() -> TestResult {
     let p = data()?;
     let t = target();

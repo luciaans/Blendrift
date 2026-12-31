@@ -5,11 +5,18 @@ pub fn optimize(piles: &[Stockpile], target: &Target) -> Result<BlendResult, Err
     validate(piles)?;
     target.validate()?;
     let stock: f64 = piles.iter().map(|p| p.tonase_basah_t).sum();
-    if stock < target.wet_t {
+    if stock == 0. || target.wet_t - stock > EPS {
         return Err(Error::Shortage(target.wet_t - stock));
     }
-    match solve(piles, target, false) {
-        Err(Error::Solver(ResolutionError::Infeasible)) => Err(diagnose::diagnose(piles, target)),
+    // Selisih dalam toleransi tidak boleh memaksa solver mengambil lebih dari stok.
+    let feasible_target = Target {
+        wet_t: target.wet_t.min(stock),
+        ..*target
+    };
+    match solve(piles, &feasible_target, false) {
+        Err(Error::Solver(ResolutionError::Infeasible)) => {
+            Err(diagnose::diagnose(piles, &feasible_target))
+        }
         Ok(r) if !diagnose::gaps(target, r.quality).is_empty() => {
             Err(Error::Invalid("Hasil solver melewati toleransi mutu"))
         }
