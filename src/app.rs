@@ -134,6 +134,32 @@ mod tests {
     }
 
     #[test]
+    fn sandai_selisih_air_tetap_terlihat() {
+        let mut app = App::default();
+        app.load(Path::new("contoh/sandai.csv"));
+        app.form.wet = "2100".into();
+        app.form.limits = ["50", "5.5", "", "15"].map(String::from);
+        app.form.truck = "30".into();
+        app.calculate();
+        let ctx = egui::Context::default();
+        ui::configure(&ctx);
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| ui::draw(ui, &mut app));
+        output.textures_delta.clear();
+        for expected in [
+            "15.001429%",
+            "≤ 15.000000%",
+            "Air berlebih 0.001429 poin persen",
+        ] {
+            assert!(
+                output.shapes.iter().any(
+                    |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == expected)
+                ),
+                "{expected}"
+            );
+        }
+    }
+
+    #[test]
     fn target_tanpa_truk_dan_diagnosis() {
         let mut app = example();
         app.calculate();

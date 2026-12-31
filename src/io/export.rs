@@ -316,12 +316,17 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
         s.write_string_with_format(row, 0, label, &text)?;
         let effective = t.limits().find(|(p, _)| *p == param).map(|(_, v)| v);
         let distance = effective.map(|v| -param.excess(final_blend.quality, v));
+        let gap = gaps.iter().find(|(p, _)| *p == param);
+        let precise = gap.is_some_and(|(_, v)| crate::quality_decimals(*v) == 6);
         for (col, val) in (1..).zip([limit, Some(margin), effective, Some(value), rit, distance]) {
             if let Some(v) = val {
-                let fmt = if col == 6 {
-                    number.clone().set_num_format(DELTA)
-                } else {
-                    number.clone()
+                let fmt = match (precise, col) {
+                    (true, 6) => number
+                        .clone()
+                        .set_num_format("+0.000000;-0.000000;0.000000"),
+                    (true, _) => number.clone().set_num_format("0.000000"),
+                    (false, 6) => number.clone().set_num_format(DELTA),
+                    (false, _) => number.clone(),
                 };
                 s.write_number_with_format(row, col, v, &fmt)?;
             } else {
@@ -329,7 +334,7 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
             }
         }
         if limit.is_some() {
-            status(s, row, 7, !gaps.iter().any(|(p, _)| *p == param))?;
+            status(s, row, 7, gap.is_none())?;
         } else {
             s.write_string_with_format(
                 row,

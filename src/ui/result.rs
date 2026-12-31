@@ -1,5 +1,8 @@
 use super::*;
-use blendrift::domain::{self, BlendResult, Error, Parameter, Target};
+use blendrift::{
+    domain::{self, BlendResult, Error, Parameter, Target},
+    quality_decimals,
+};
 use egui_extras::{Column, TableBuilder};
 use egui_plot::{Bar, BarChart, Plot};
 
@@ -12,22 +15,22 @@ fn name(p: Parameter) -> &'static str {
     }
 }
 
+fn gap_text(p: Parameter, gap: f64) -> String {
+    let direction = if p == Parameter::Al {
+        "kurang"
+    } else {
+        "berlebih"
+    };
+    let digits = quality_decimals(gap);
+    format!("{} {direction} {gap:.digits$} poin persen", name(p))
+}
+
 pub fn explain(error: Error) -> String {
     match error {
         Error::Infeasible(gaps) => {
             let details = gaps
                 .into_iter()
-                .map(|(p, v)| {
-                    format!(
-                        "{} {} {v:.2} poin persen",
-                        name(p),
-                        if p == Parameter::Al {
-                            "kurang"
-                        } else {
-                            "berlebih"
-                        }
-                    )
-                })
+                .map(|(p, v)| gap_text(p, v))
                 .collect::<Vec<_>>()
                 .join(", ");
             format!("Target tidak tercapai. Salah satu kompromi terdekat: {details}.")
@@ -54,11 +57,13 @@ fn quality(ui: &mut Ui, t: &Target, b: &BlendResult) {
                 (Parameter::Water, q.water),
             ] {
                 ui.label(name(p));
-                ui.label(format!("{value:.2}%"));
+                let gap = gaps.iter().find(|(param, _)| *param == p);
+                let digits = gap.map_or(2, |(_, v)| quality_decimals(*v));
+                ui.label(format!("{value:.digits$}%"));
                 if let Some((_, limit)) = t.limits().find(|(param, _)| *param == p) {
                     let op = if p == Parameter::Al { "≥" } else { "≤" };
-                    ui.label(format!("{op} {limit:.2}%"));
-                    ui.label(if gaps.iter().any(|(param, _)| *param == p) {
+                    ui.label(format!("{op} {limit:.digits$}%"));
+                    ui.label(if gap.is_some() {
                         "⚠ Tidak lolos"
                     } else {
                         "✓ Lolos"
@@ -70,6 +75,9 @@ fn quality(ui: &mut Ui, t: &Target, b: &BlendResult) {
                 ui.end_row();
             }
         });
+    for (p, gap) in gaps {
+        ui.label(gap_text(p, gap));
+    }
 }
 
 pub fn show(ui: &mut Ui, app: &mut App) {

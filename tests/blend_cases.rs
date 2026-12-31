@@ -215,3 +215,33 @@ fn lima_ratus_stockpile() -> TestResult {
     assert_abs_diff_eq!(r.quality.al, 47., epsilon = 1e-6);
     Ok(())
 }
+
+// Sumber dan batas penggunaan data ada di contoh/sandai.md.
+#[test]
+fn sandai_mutu_setelah_pembulatan_rit() -> TestResult {
+    let p = blendrift::io::import("contoh/sandai.csv")?;
+    for (margin, passed) in [(0., false), (0.05, true)] {
+        let t = Target {
+            wet_t: 2100.,
+            al_min: 50.,
+            si_max: 5.5,
+            fe_max: None,
+            water_max: Some(15.),
+            margin: Quality {
+                al: margin,
+                si: margin,
+                water: margin,
+                fe: 0.,
+            },
+        };
+        let r = optimize(&p, &t)?;
+        let plan = trips(&p, &t, &r.amounts, 30.)?;
+        assert_eq!(plan.blend.wet_t, 2100.);
+        assert_eq!(plan.passed, passed);
+        if !passed {
+            assert!(plan.blend.quality.water > 15.);
+            assert_eq!(format!("{:.2}", plan.blend.quality.water), "15.00");
+        }
+    }
+    Ok(())
+}
