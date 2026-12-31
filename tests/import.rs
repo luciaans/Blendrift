@@ -1,5 +1,5 @@
 use blendrift::io::{ImportError, import};
-use rust_xlsxwriter::Workbook;
+use rust_xlsxwriter::{Format, Formula, Workbook};
 use std::{fs, io::Write, path::PathBuf};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -104,6 +104,41 @@ fn xlsx_validasi_baris_asli() -> TestResult {
         sheet.write_row(5, 0, ["A", "A", "1000", water, "50", "4", "10"])?;
         Fixture::new("xlsx", &book.save_to_buffer()?)?.check_error(6, "kadar_air_pct");
     }
+    Ok(())
+}
+
+#[test]
+fn csv_utf8_rusak_dan_pemisah_salah() -> TestResult {
+    let mut input = format!("{HEADER}\r\n\r\nA,").into_bytes();
+    input.extend_from_slice(b"\xff,100,10,45,5,9");
+    Fixture::new("csv", &input)?.check_error(3, "2");
+    let input = HEADER.replace(',', ";");
+    let f = Fixture::new("csv", input.as_bytes())?;
+    assert!(
+        matches!(import(&f.0), Err(ImportError::Cell {row:1, reason, ..}) if reason.contains("koma"))
+    );
+    Ok(())
+}
+
+#[test]
+fn xlsx_tanggal_bukan_tonase() -> TestResult {
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet();
+    sheet.write_row(2, 1, HEADER.split(','))?;
+    sheet.write_row(5, 1, ["A", "A", "1000", "10", "50", "4", "10"])?;
+    sheet.write_number_with_format(5, 3, 46000., &Format::new().set_num_format("yyyy-mm-dd"))?;
+    Fixture::new("xlsx", &book.save_to_buffer()?)?.check_error(6, "tonase_basah_t");
+    Ok(())
+}
+
+#[test]
+fn xlsx_galat_rumus_bukan_id() -> TestResult {
+    let mut book = Workbook::new();
+    let sheet = book.add_worksheet();
+    sheet.write_row(0, 0, HEADER.split(','))?;
+    sheet.write_formula(1, 0, Formula::new("=1/0").set_result("#DIV/0!"))?;
+    sheet.write_row(1, 1, ["A", "1000", "10", "50", "4", "10"])?;
+    Fixture::new("xlsx", &book.save_to_buffer()?)?.check_error(2, "id");
     Ok(())
 }
 

@@ -1,5 +1,5 @@
 use crate::domain::{self, Stockpile};
-use calamine::{Reader, Xlsx, open_workbook};
+use calamine::{Data, Reader, Xlsx, open_workbook};
 use csv::StringRecord;
 use std::path::Path;
 use thiserror::Error;
@@ -50,11 +50,27 @@ pub fn import(path: impl AsRef<Path>) -> Result<Vec<Stockpile>, ImportError> {
             let mut workbook: Xlsx<_> = open_workbook(path)?;
             let sheet = workbook.worksheet_range_at(0).ok_or(ImportError::Empty)??;
             let (first, _) = sheet.start().ok_or(ImportError::Empty)?;
+            let headers = sheet.rows().next().ok_or(ImportError::Empty)?;
             parse(sheet.rows().enumerate().map(|(i, cells)| {
-                Ok((
-                    first as usize + i + 1,
-                    cells.iter().map(ToString::to_string).collect(),
-                ))
+                let row = first as usize + i + 1;
+                for (header, value) in headers.iter().zip(cells) {
+                    let Data::String(name) = header else { continue };
+                    if !FIELDS.contains(&name.as_str()) {
+                        continue;
+                    }
+                    match value {
+                        Data::Error(_) => return Err(cell(row, name, "perbaiki galat sel Excel")),
+                        Data::DateTime(_) | Data::DateTimeIso(_) | Data::DurationIso(_) => {
+                            return Err(cell(
+                                row,
+                                name,
+                                "tanggal atau waktu tidak valid untuk kolom ini",
+                            ));
+                        }
+                        _ => (),
+                    }
+                }
+                Ok((row, cells.iter().map(ToString::to_string).collect()))
             }))
         }
         _ => Err(ImportError::Format),
@@ -66,7 +82,7 @@ fn read_csv(bytes: &[u8]) -> Result<Vec<Stockpile>, ImportError> {
         .has_headers(false)
         .flexible(true)
         .from_reader(bytes);
-    parse(reader.records().map(|record| {
+    parse(reader.records().enumerate().map(|(i, record)| {
         let position = match &record {
             Ok(r) => r.position(),
             Err(e) => e.position(),
@@ -80,13 +96,17 @@ fn read_csv(bytes: &[u8]) -> Result<Vec<Stockpile>, ImportError> {
                 .count();
             p.line() as usize + skipped
         });
-        record.map(|r| (line, r)).map_err(|e| {
+        let record = record.map_err(|e| {
             let col = match e.kind() {
                 csv::ErrorKind::Utf8 { err, .. } => (err.field() + 1).to_string(),
                 _ => "CSV".into(),
             };
             cell(line, col, "data CSV tidak valid, gunakan UTF-8")
-        })
+        })?;
+        if i == 0 && record.len() == 1 && record[0].contains([';', '\t']) {
+            return Err(cell(line, "CSV", "gunakan koma sebagai pemisah kolom"));
+        }
+        Ok((line, record))
     }))
 }
 
