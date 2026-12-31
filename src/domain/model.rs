@@ -1,0 +1,110 @@
+use serde::Deserialize;
+use thiserror::Error;
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Stockpile {
+    pub id: String,
+    pub nama: String,
+    pub tonase_basah_t: f64,
+    pub kadar_air_pct: f64,
+    pub al2o3_pct: f64,
+    pub rsio2_pct: f64,
+    pub fe2o3_pct: f64,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Quality {
+    pub al: f64,
+    pub si: f64,
+    pub fe: f64,
+    pub water: f64,
+}
+
+impl Stockpile {
+    pub fn quality(&self) -> Quality {
+        Quality {
+            al: self.al2o3_pct,
+            si: self.rsio2_pct,
+            fe: self.fe2o3_pct,
+            water: self.kadar_air_pct,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Target {
+    pub wet_t: f64,
+    pub al_min: f64,
+    pub si_max: f64,
+    pub fe_max: Option<f64>,
+    pub water_max: Option<f64>,
+    pub margin: Quality,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Parameter {
+    Al,
+    Si,
+    Fe,
+    Water,
+}
+
+impl Parameter {
+    pub(super) fn excess(self, q: Quality, limit: f64) -> f64 {
+        match self {
+            Self::Al => limit - q.al,
+            Self::Si => q.si - limit,
+            Self::Fe => q.fe - limit,
+            Self::Water => q.water - limit,
+        }
+    }
+}
+
+impl Target {
+    pub(super) fn limits(&self) -> impl Iterator<Item = (Parameter, f64)> {
+        use Parameter::*;
+        [
+            Some((Al, self.al_min + self.margin.al)),
+            Some((Si, self.si_max - self.margin.si)),
+            self.fe_max.map(|v| (Fe, v - self.margin.fe)),
+            self.water_max.map(|v| (Water, v - self.margin.water)),
+        ]
+        .into_iter()
+        .flatten()
+    }
+}
+
+#[derive(Debug)]
+pub struct BlendResult {
+    /// Tonase basah sesuai urutan stockpile masukan.
+    pub amounts: Vec<f64>,
+    pub wet_t: f64,
+    pub dry_t: f64,
+    pub quality: Quality,
+}
+
+#[derive(Debug)]
+pub struct TripPlan {
+    pub counts: Vec<u64>,
+    pub blend: BlendResult,
+    pub delta_t: f64,
+    pub passed: bool,
+}
+
+#[derive(Debug, Error)]
+pub enum Error {
+    #[error("Stockpile ke-{row}, {field}: {reason}")]
+    Stockpile {
+        row: usize,
+        field: &'static str,
+        reason: &'static str,
+    },
+    #[error("{0}")]
+    Invalid(&'static str),
+    #[error("Stok kurang {0:.2} t")]
+    Shortage(f64),
+    #[error("Salah satu kompromi terdekat (selisih poin persen): {0:?}")]
+    Infeasible(Vec<(Parameter, f64)>),
+    #[error("Optimasi gagal: {0}")]
+    Solver(#[from] good_lp::ResolutionError),
+}

@@ -1,0 +1,179 @@
+use approx::assert_abs_diff_eq;
+use blendrift::domain::*;
+use std::time::{Duration, Instant};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+fn data() -> Result<Vec<Stockpile>, csv::Error> {
+    csv::Reader::from_reader(include_bytes!("../contoh/stockpile.csv").as_slice())
+        .deserialize()
+        .collect()
+}
+
+fn target() -> Target {
+    Target {
+        wet_t: 1000.,
+        al_min: 47.,
+        si_max: 6.,
+        fe_max: None,
+        water_max: None,
+        margin: Quality::default(),
+    }
+}
+
+fn displayed(value: f64, expected: f64) {
+    assert_eq!(format!("{value:.2}"), format!("{expected:.2}"));
+}
+
+#[test]
+fn ambil_semua() -> TestResult {
+    let r = blend(&data()?, &[1000., 1000.])?;
+    displayed(r.quality.al, 47.18);
+    displayed(r.quality.si, 5.41);
+    displayed(r.quality.fe, 10.94);
+    displayed(r.quality.water, 15.00);
+    Ok(())
+}
+
+#[test]
+fn optimasi() -> TestResult {
+    let r = optimize(&data()?, &target())?;
+    displayed(r.amounts[0], 470.59);
+    displayed(r.amounts[1], 529.41);
+    displayed(r.quality.al, 47.00);
+    displayed(r.quality.si, 5.50);
+    assert_abs_diff_eq!(r.wet_t, 1000., epsilon = 1e-6);
+    assert_abs_diff_eq!(r.quality.al, 47., epsilon = 1e-6);
+    Ok(())
+}
+
+#[test]
+fn margin_al() -> TestResult {
+    let mut t = target();
+    t.margin.al = 0.5;
+    let r = optimize(&data()?, &t)?;
+    displayed(r.amounts[0], 554.46);
+    displayed(r.amounts[1], 445.54);
+    Ok(())
+}
+
+#[test]
+fn al_mustahil() -> TestResult {
+    let t = Target {
+        al_min: 51.,
+        ..target()
+    };
+    let Err(Error::Infeasible(gaps)) = optimize(&data()?, &t) else {
+        panic!("Seharusnya gagal mutu")
+    };
+    assert_eq!(gaps.len(), 1);
+    assert_eq!(gaps[0].0, Parameter::Al);
+    displayed(gaps[0].1, 1.00);
+    Ok(())
+}
+
+#[test]
+fn stok_kurang() -> TestResult {
+    let t = Target {
+        wet_t: 2500.,
+        ..target()
+    };
+    assert!(matches!(optimize(&data()?, &t), Err(Error::Shortage(500.))));
+    Ok(())
+}
+
+#[test]
+fn rit_30_t() -> TestResult {
+    let p = data()?;
+    let t = target();
+    let r = optimize(&p, &t)?;
+    let plan = trips(&p, &t, &r.amounts, 30.)?;
+    assert_eq!(plan.counts, [16, 17]);
+    assert_eq!(plan.blend.wet_t, 990.);
+    assert_eq!(plan.delta_t, -10.);
+    assert!(plan.passed);
+    Ok(())
+}
+
+#[test]
+fn rit_gagal_mutu_dan_stok() -> TestResult {
+    let mut p = data()?;
+    let t = target();
+    let r = optimize(&p, &t)?;
+    let plan = trips(&p, &t, &r.amounts, 250.)?;
+    assert!(plan.passed);
+    p[0].tonase_basah_t = 480.;
+    let plan = trips(&p, &t, &r.amounts, 250.)?;
+    assert_eq!(plan.counts, [1, 3]);
+    assert!(!plan.passed);
+    p[1].tonase_basah_t = 550.;
+    assert!(trips(&p, &t, &r.amounts, 250.).is_err());
+    assert!(trips(&p, &t, &r.amounts, 0.).is_err());
+    Ok(())
+}
+
+#[test]
+fn rit_desimal() -> TestResult {
+    let mut p = data()?;
+    p[0].tonase_basah_t = 0.3;
+    let t = Target {
+        wet_t: 0.3,
+        ..target()
+    };
+    let plan = trips(&p, &t, &[0.3, 0.], 0.1)?;
+    assert_eq!(plan.counts, [3, 0]);
+    assert_eq!(plan.blend.wet_t, 0.3);
+    Ok(())
+}
+
+#[test]
+fn validasi() -> TestResult {
+    let mut p = data()?;
+    assert!(blend(&p, &[0., 0.]).is_err());
+    assert!(blend(&p, &[1001., 0.]).is_err());
+    assert!(blend(&p, &[f64::NAN, 0.]).is_err());
+    p[0].kadar_air_pct = 100.;
+    assert!(validate(&p).is_err());
+    p[0].kadar_air_pct = 0.;
+    p[0].al2o3_pct = 90.;
+    assert!(validate(&p).is_err());
+    p[0].al2o3_pct = 50.;
+    p[0].id = "B".into();
+    assert!(validate(&p).is_err());
+    Ok(())
+}
+
+#[test]
+fn batas_opsional_dan_margin() -> TestResult {
+    let p = data()?;
+    let mut t = target();
+    t.water_max = Some(13.);
+    t.margin.water = 1.;
+    let r = optimize(&p, &t)?;
+    assert_abs_diff_eq!(r.quality.water, 12., epsilon = 1e-6);
+    t.fe_max = Some(11.);
+    t.margin.fe = 1.;
+    assert_abs_diff_eq!(optimize(&p, &t)?.quality.fe, 10., epsilon = 1e-6);
+    t.margin.si = 6.;
+    assert!(matches!(optimize(&p,&t),Err(Error::Infeasible(gaps)) if gaps==[(Parameter::Si,4.)]));
+    Ok(())
+}
+
+#[test]
+fn lima_ratus_stockpile() -> TestResult {
+    let mut p: Vec<_> = data()?.into_iter().cycle().take(500).collect();
+    for (i, s) in p.iter_mut().enumerate() {
+        s.id = i.to_string();
+    }
+    let start = Instant::now();
+    let r = optimize(
+        &p,
+        &Target {
+            wet_t: 250_000.,
+            ..target()
+        },
+    )?;
+    assert!(start.elapsed() < Duration::from_secs(2));
+    assert_abs_diff_eq!(r.quality.al, 47., epsilon = 1e-6);
+    Ok(())
+}
