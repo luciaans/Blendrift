@@ -1,6 +1,10 @@
 use super::FIELDS;
 use crate::domain::{self, BlendResult, Output, Parameter, Stockpile};
-use rust_xlsxwriter::{ExcelDateTime, Format, Workbook, Worksheet, XlsxError};
+use rust_xlsxwriter::{
+    ExcelDateTime, Format,
+    FormatAlign::{Center, Left, Right, VerticalCenter},
+    Workbook, Worksheet, XlsxError,
+};
 use std::{fs::File, io::Write, path::Path, time::SystemTime};
 use thiserror::Error;
 
@@ -20,6 +24,71 @@ pub enum ExportError {
     Write(#[from] std::io::Error),
 }
 
+const INK: u32 = 0x162F32;
+const COPPER: u32 = 0xA04D1F;
+const PALE: u32 = 0xEDF3F2;
+const NUM: &str = "#,##0.00";
+const DELTA: &str = "+#,##0.00;-#,##0.00;0.00";
+
+fn cell(bg: u32) -> Format {
+    Format::new()
+        .set_font_name("Calibri")
+        .set_font_size(11)
+        .set_font_color(INK)
+        .set_background_color(bg)
+        .set_align(VerticalCenter)
+        .set_align(Left)
+        .set_indent(1)
+}
+fn band(row: u32) -> Format {
+    cell(if row.is_multiple_of(2) {
+        0xF2F6F5
+    } else {
+        0xFFFFFF
+    })
+}
+fn numeric(base: &Format) -> Format {
+    base.clone().set_align(Right).set_num_format(NUM)
+}
+fn centered(base: &Format) -> Format {
+    base.clone().set_indent(0).set_align(Center)
+}
+fn header() -> Format {
+    cell(0x315254)
+        .set_font_color(0xFFFFFF)
+        .set_bold()
+        .set_font_size(10)
+}
+fn status(sheet: &mut Worksheet, row: u32, col: u16, passed: bool) -> Result<(), XlsxError> {
+    let (label, bg, fg) = if passed {
+        ("Lolos", 0xDFEFE7, 0x175B44)
+    } else {
+        ("Tidak lolos", 0xFBE3DD, 0x9B311F)
+    };
+    sheet.write_string_with_format(
+        row,
+        col,
+        label,
+        &centered(&cell(bg)).set_font_color(fg).set_bold(),
+    )?;
+    Ok(())
+}
+fn table(sheet: &mut Worksheet, labels: &[&str]) -> Result<(), XlsxError> {
+    sheet
+        .set_repeat_rows(0, 0)?
+        .set_freeze_panes(1, 2)?
+        .set_row_height(0, 30)?;
+    sheet.write_row_with_format(0, 0, labels.iter().copied(), &centered(&header()))?;
+    Ok(())
+}
+fn section(sheet: &mut Worksheet, row: u32, title: &str) -> Result<(), XlsxError> {
+    let style = cell(0xF9EEE5).set_font_color(COPPER).set_bold();
+    sheet
+        .set_row_height(row, 25)?
+        .merge_range(row, 0, row, 7, title, &style)?;
+    Ok(())
+}
+
 pub fn export(path: &Path, piles: &[Stockpile], out: &Output) -> Result<(), ExportError> {
     if !path
         .extension()
@@ -36,22 +105,17 @@ pub fn export(path: &Path, piles: &[Stockpile], out: &Output) -> Result<(), Expo
         return Err(ExportError::Mismatch);
     }
     let mut book = Workbook::new();
-    let header = Format::new()
-        .set_bold()
-        .set_font_color(0xFFFFFF)
-        .set_background_color(0x162729);
-    let number = Format::new().set_num_format("#,##0.00");
-
     // Lembar pertama tetap mengikuti format impor agar data bisa dibaca kembali.
     let data = book.add_worksheet();
     data.set_name("Data")?
-        .set_freeze_panes(1, 0)?
-        .set_column_range_width(0, 6, 19)?
-        .set_column_width(1, 32)?;
-    data.write_row_with_format(0, 0, FIELDS, &header)?;
+        .set_column_range_width(0, 6, 20)?
+        .set_column_width(1, 32)?
+        .set_column_width(2, 23)?;
+    table(data, &FIELDS)?;
     for (row, p) in (1..).zip(piles) {
-        data.write_string(row, 0, &p.id)?
-            .write_string(row, 1, &p.nama)?;
+        let text = band(row);
+        data.write_string_with_format(row, 0, &p.id, &text)?
+            .write_string_with_format(row, 1, &p.nama, &text)?;
         data.write_row_with_format(
             row,
             2,
@@ -62,34 +126,27 @@ pub fn export(path: &Path, piles: &[Stockpile], out: &Output) -> Result<(), Expo
                 p.rsio2_pct,
                 p.fe2o3_pct,
             ],
-            &number,
+            &numeric(&text),
         )?;
     }
     data.autofilter(0, 0, piles.len() as u32, 6)?;
 
-    summary(book.add_worksheet(), out, &header, &number)?;
-    allocation(
-        book.add_worksheet(),
-        "Optimasi",
-        piles,
-        &out.blend,
-        None,
-        &header,
-        &number,
-    )?;
+    summary(book.add_worksheet(), piles, out)?;
+    allocation(book.add_worksheet(), piles, &out.blend, None, out)?;
     if let Some(p) = plan.filter(|p| p.passed) {
-        allocation(
-            book.add_worksheet(),
-            "Daftar muat",
-            piles,
-            &p.blend,
-            Some(&p.counts),
-            &header,
-            &number,
-        )?;
+        allocation(book.add_worksheet(), piles, &p.blend, Some(&p.counts), out)?;
     }
     for sheet in book.worksheets_mut() {
-        sheet.set_landscape().set_print_fit_to_pages(1, 0);
+        sheet
+            .set_landscape()
+            .set_paper_size(9)
+            .set_print_fit_to_pages(1, 0)
+            .set_margins(0.35, 0.35, 0.5, 0.5, 0.22, 0.22)
+            .set_print_center_horizontally(true)
+            .set_screen_gridlines(false)
+            .set_default_row_height(22.)
+            .set_header("&L&BBlendrift&R&A")
+            .set_footer("&LLaporan campuran bauksit&RHalaman &P dari &N");
     }
     let bytes = book.save_to_buffer()?;
     let mut file = match File::create_new(path) {
@@ -104,73 +161,123 @@ pub fn export(path: &Path, piles: &[Stockpile], out: &Output) -> Result<(), Expo
     Ok(())
 }
 
-fn summary(
-    sheet: &mut Worksheet,
-    out: &Output,
-    header: &Format,
-    number: &Format,
-) -> Result<(), ExportError> {
-    sheet
-        .set_name("Ringkasan")?
+fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), ExportError> {
+    let t = out.target;
+    let plan = out.trips.as_ref().and_then(|r| r.as_ref().ok());
+    let stock: f64 = piles.iter().map(|p| p.tonase_basah_t).sum();
+    let final_blend = plan.map_or(&out.blend, |p| &p.blend);
+    let delta = final_blend.wet_t - t.wet_t;
+    s.set_name("Ringkasan")?
         .set_active(true)
-        .set_tab_color(0xB8672E)
-        .set_screen_gridlines(false)
-        .set_column_range_width(0, 5, 19)?
-        .set_column_width(0, 26)?
-        .set_column_width(1, 23)?;
-    let title = header.clone().set_font_size(15);
-    sheet
+        .set_zoom(85)
+        .set_tab_color(COPPER);
+    for (col, width) in (0..).zip([23, 24, 18, 17, 17, 17, 19, 17]) {
+        s.set_column_width(col, width)?;
+    }
+    let title = cell(INK).set_font_color(0xFFFFFF).set_bold();
+    s.set_row_height(0, 38)?
         .merge_range(
             0,
             0,
             0,
             5,
-            "Blendrift   /   Laporan campuran bauksit",
-            &title,
+            "Laporan campuran bauksit",
+            &title.clone().set_font_size(18),
         )?
-        .set_row_height(0, 28)?;
+        .merge_range(
+            0,
+            6,
+            0,
+            7,
+            "BLENDRIFT",
+            &title
+                .set_align(Right)
+                .set_font_size(14)
+                .set_font_color(0xFFC590),
+        )?;
     let seconds = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .map_err(|_| ExportError::Clock)?
         .as_secs();
     let date = ExcelDateTime::from_timestamp(seconds as i64)?;
-    sheet
-        .write_string(1, 0, "Waktu ekspor (UTC)")?
-        .write_datetime_with_format(
-            1,
-            1,
-            date,
-            &Format::new().set_num_format("yyyy-mm-dd hh:mm:ss"),
-        )?;
-    sheet
-        .write_string(1, 2, "Versi aplikasi")?
-        .write_string(1, 3, env!("CARGO_PKG_VERSION"))?;
-    let t = out.target;
-    sheet
-        .write_string(3, 0, "Target basah (t)")?
-        .write_number_with_format(3, 1, t.wet_t, number)?;
-    if let Some(cap) = out.capacity {
-        sheet
-            .write_string(3, 2, "Kapasitas truk (t)")?
-            .write_number_with_format(3, 3, cap, number)?;
+    let meta = cell(PALE).set_font_size(10).set_font_color(0x435F61);
+    s.set_row_height(1, 23)?
+        .set_row_height(2, 8)?
+        .set_row_height(3, 32)?;
+    for (col, label) in [
+        (0, "Ekspor (UTC)"),
+        (2, "Versi aplikasi"),
+        (4, "Stockpile"),
+        (6, "Stok awal (t)"),
+    ] {
+        s.write_string_with_format(1, col, label, &meta)?;
     }
-    let plan = out.trips.as_ref().and_then(|r| r.as_ref().ok());
-    let q = out.blend.quality;
-    let m = t.margin;
-    sheet.write_row_with_format(
+    s.write_datetime_with_format(
+        1,
+        1,
+        date,
+        &meta.clone().set_num_format("dd mmm yyyy  hh:mm"),
+    )?
+    .write_string_with_format(1, 3, env!("CARGO_PKG_VERSION"), &meta)?
+    .write_number_with_format(1, 5, piles.len() as f64, &meta)?
+    .write_number_with_format(1, 7, stock, &numeric(&meta))?;
+    for (col, label, val) in [
+        (0, "Target basah (t)", Some(t.wet_t)),
+        (2, "Truk (t/rit)", out.capacity),
+        (
+            4,
+            if plan.is_some() {
+                "Setelah rit (t)"
+            } else {
+                "Optimasi (t)"
+            },
+            Some(final_blend.wet_t),
+        ),
+        (6, "Selisih (t)", Some(delta)),
+    ] {
+        let bg = if col == 6 && delta.abs() > 1e-6 {
+            0xFFE2C8
+        } else if col % 4 == 0 {
+            0xE3ECEA
+        } else {
+            0xF3F6F5
+        };
+        let label_style = cell(bg).set_bold();
+        s.write_string_with_format(3, col, label, &label_style)?;
+        if let Some(v) = val {
+            let fmt = numeric(&label_style)
+                .set_font_size(14)
+                .set_num_format(if col == 6 { DELTA } else { NUM });
+            s.write_number_with_format(3, col + 1, v, &fmt)?;
+        } else {
+            s.write_string_with_format(3, col + 1, "—", &centered(&label_style))?;
+        }
+    }
+
+    section(
+        s,
+        4,
+        "01    Kendali mutu   /   Kadar dalam persen, margin dan jarak dalam poin persen",
+    )?;
+    s.write_row_with_format(
         5,
         0,
         [
-            "Parameter (%)",
+            "Parameter",
             "Target",
-            "Margin (poin %)",
-            "Batas dipakai",
+            "Margin",
+            "Batas efektif",
             "Optimasi",
             "Setelah rit",
+            "Jarak ke batas",
+            "Status akhir",
         ],
-        header,
+        &centered(&header()),
     )?;
-    for (row, (param, label, limit, margin, value, actual)) in (6..).zip([
+    let q = out.blend.quality;
+    let m = t.margin;
+    let gaps = domain::gaps(&t, final_blend.quality);
+    for (row, (param, label, limit, margin, value, rit)) in (6..).zip([
         (
             Parameter::Al,
             "Al₂O₃ minimum",
@@ -204,117 +311,272 @@ fn summary(
             plan.map(|p| p.blend.quality.water),
         ),
     ]) {
-        sheet.write_string(row, 0, label)?;
+        let text = band(row);
+        let number = numeric(&text);
+        s.write_string_with_format(row, 0, label, &text)?;
         let effective = t.limits().find(|(p, _)| *p == param).map(|(_, v)| v);
-        for (col, val) in (1..).zip([limit, Some(margin), effective, Some(value), actual]) {
+        let distance = effective.map(|v| -param.excess(final_blend.quality, v));
+        for (col, val) in (1..).zip([limit, Some(margin), effective, Some(value), rit, distance]) {
             if let Some(v) = val {
-                sheet.write_number_with_format(row, col, v, number)?;
+                let fmt = if col == 6 {
+                    number.clone().set_num_format(DELTA)
+                } else {
+                    number.clone()
+                };
+                s.write_number_with_format(row, col, v, &fmt)?;
+            } else {
+                s.write_blank(row, col, &text)?;
             }
         }
+        if limit.is_some() {
+            status(s, row, 7, !gaps.iter().any(|(p, _)| *p == param))?;
+        } else {
+            s.write_string_with_format(
+                row,
+                7,
+                "Tanpa batas",
+                &centered(&text).set_font_color(0x577072),
+            )?;
+        }
     }
-    sheet.write_row_with_format(
+    section(
+        s,
+        10,
+        "02    Neraca tonase   /   Perbandingan terhadap target basah",
+    )?;
+    s.write_row_with_format(
         11,
         0,
         [
-            "Hasil",
+            "Tahap",
             "Basah (t)",
             "Kering (t)",
             "Selisih (t)",
             "Jumlah rit",
             "Status mutu",
+            "Sisa stok (t)",
+            "Capaian",
         ],
-        header,
+        &centered(&header()),
     )?;
-    sheet
-        .write_string(12, 0, "Optimasi")?
-        .write_row_with_format(
-            12,
-            1,
-            [out.blend.wet_t, out.blend.dry_t, out.blend.wet_t - t.wet_t],
-            number,
-        )?;
-    let passed = domain::gaps(&t, q).is_empty();
-    sheet.write_string(12, 5, if passed { "Lolos" } else { "Tidak lolos" })?;
-    if let Some(p) = plan {
-        sheet
-            .write_string(13, 0, "Setelah rit")?
-            .write_row_with_format(13, 1, [p.blend.wet_t, p.blend.dry_t, p.delta_t], number)?;
-        sheet.write_number(13, 4, p.counts.iter().sum::<u64>() as f64)?;
-        sheet.write_string(13, 5, if p.passed { "Lolos" } else { "Tidak lolos" })?;
+    for (row, label, b, rit) in [
+        (12, "Optimasi", &out.blend, None),
+        (13, "Setelah rit", final_blend, plan),
+    ] {
+        if row == 13 && rit.is_none() {
+            s.set_row_height(row, 5)?;
+            continue;
+        }
+        let text = band(row);
+        let num = numeric(&text);
+        s.write_string_with_format(row, 0, label, &text)?
+            .write_row_with_format(row, 1, [b.wet_t, b.dry_t], &num)?
+            .write_number_with_format(
+                row,
+                3,
+                b.wet_t - t.wet_t,
+                &num.clone().set_num_format(DELTA),
+            )?
+            .write_number_with_format(row, 6, stock - b.wet_t, &num)?
+            .write_number_with_format(row, 7, b.wet_t / t.wet_t, &num.set_num_format("0.00%"))?;
+        if let Some(p) = rit {
+            s.write_number_with_format(
+                row,
+                4,
+                p.counts.iter().sum::<u64>() as f64,
+                &centered(&text),
+            )?;
+        } else {
+            s.write_string_with_format(row, 4, "—", &centered(&text))?;
+        }
+        status(s, row, 5, domain::gaps(&t, b.quality).is_empty())?;
     }
+    s.set_row_height(14, 7)?;
     let note = match &out.trips {
-        None => "Kapasitas truk tidak diisi. Hasil hanya mencakup optimasi.".into(),
+        None => "Kapasitas truk belum diisi. Laporan ini hanya memuat hasil optimasi.".into(),
         Some(Err(e)) => format!("Daftar muat tidak tersedia. {e}"),
         Some(Ok(p)) if !p.passed => {
             "Mutu setelah pembulatan tidak lolos. Jangan gunakan hasil rit untuk pemuatan.".into()
         }
-        Some(Ok(_)) => "Periksa selisih tonase terhadap target sebelum pemuatan.".into(),
+        Some(Ok(_)) if delta.abs() <= 1e-6 => {
+            "Mutu dan tonase setelah pembulatan rit memenuhi target.".into()
+        }
+        Some(Ok(_)) => format!(
+            "Mutu lolos. Tonase setelah pembulatan {} {} t dari target. Periksa toleransi pengiriman sebelum memuat.",
+            if delta < 0. { "kurang" } else { "lebih" },
+            format!("{:.2}", delta.abs()).replace('.', ",")
+        ),
     };
-    sheet
-        .merge_range(
-            15,
-            0,
-            15,
-            5,
-            &note,
-            &Format::new()
-                .set_bold()
-                .set_font_color(0x984716)
-                .set_text_wrap(),
-        )?
-        .set_row_height(15, 36)?;
-
+    s.set_row_height(15, 30)?.merge_range(
+        15,
+        0,
+        15,
+        7,
+        &note,
+        &cell(0xFFF4E8)
+            .set_font_color(COPPER)
+            .set_bold()
+            .set_text_wrap(),
+    )?;
+    s.set_row_height(16, 8)?;
+    section(s, 17, "03    Dasar perhitungan")?;
+    for (row, label, detail) in [
+        (
+            18,
+            "Basis kadar",
+            "Kadar oksida dihitung berdasarkan tonase kering. Kadar air dihitung berdasarkan tonase basah.",
+        ),
+        (
+            19,
+            "Jarak ke batas",
+            "Nilai positif berarti masih ada ruang hingga batas efektif. Nilai negatif menunjukkan pelanggaran batas.",
+        ),
+        (
+            20,
+            "Status akhir",
+            "Penilaian memakai kadar setelah rit jika tersedia, atau hasil optimasi. Angka dinilai sebelum pembulatan tampilan.",
+        ),
+    ] {
+        s.write_string_with_format(row, 0, label, &band(row).set_bold())?
+            .merge_range(
+                row,
+                1,
+                row,
+                7,
+                detail,
+                &band(row).set_font_size(10).set_text_wrap(),
+            )?
+            .set_row_height(row, 24)?;
+    }
     Ok(())
 }
-
 fn allocation(
     sheet: &mut Worksheet,
-    name: &str,
     piles: &[Stockpile],
     blend: &BlendResult,
     counts: Option<&[u64]>,
-    header: &Format,
-    number: &Format,
+    out: &Output,
 ) -> Result<(), XlsxError> {
+    let name = if counts.is_some() {
+        "Daftar muat"
+    } else {
+        "Optimasi"
+    };
     sheet
         .set_name(name)?
-        .set_freeze_panes(1, 0)?
-        .set_column_range_width(0, 5, 16)?
-        .set_column_width(1, 32)?;
-    sheet.write_row_with_format(
-        0,
-        0,
-        ["ID", "Stockpile", "Basah (t)", "Kering (t)", "Porsi (%)"],
-        header,
+        .set_column_range_width(0, 8, 16)?
+        .set_column_width(1, 30)?
+        .set_tab_color(if counts.is_some() { 0xB8672E } else { INK });
+    let sixth = if counts.is_some() { "Rit" } else { "Air (%)" };
+    table(
+        sheet,
+        &[
+            "ID",
+            "Stockpile",
+            "Basah (t)",
+            "Kering (t)",
+            "Porsi (%)",
+            sixth,
+            "Stok awal (t)",
+            "Sisa stok (t)",
+            "Terpakai",
+        ],
     )?;
-    if counts.is_some() {
-        sheet.write_string_with_format(0, 5, "Rit", header)?;
-    }
+    let stock: f64 = piles.iter().map(|p| p.tonase_basah_t).sum();
     for (i, (p, &x)) in piles.iter().zip(&blend.amounts).enumerate() {
         let row = i as u32 + 1;
+        let text = band(row);
+        let num = numeric(&text);
         sheet
-            .write_string(row, 0, &p.id)?
-            .write_string(row, 1, &p.nama)?;
+            .write_string_with_format(row, 0, &p.id, &text)?
+            .write_string_with_format(row, 1, &p.nama, &text)?;
         sheet.write_row_with_format(
             row,
             2,
             [x, x * (1. - p.kadar_air_pct / 100.), x / blend.wet_t * 100.],
-            number,
+            &num,
         )?;
         if let Some(rit) = counts {
-            sheet.write_number(row, 5, rit[i] as f64)?;
+            sheet.write_number_with_format(
+                row,
+                5,
+                rit[i] as f64,
+                &centered(&text).set_bold().set_font_color(COPPER),
+            )?;
+        } else {
+            sheet.write_number_with_format(row, 5, p.kadar_air_pct, &num)?;
+        }
+        sheet.write_row_with_format(row, 6, [p.tonase_basah_t, p.tonase_basah_t - x], &num)?;
+        if p.tonase_basah_t > 0. {
+            sheet.write_number_with_format(
+                row,
+                8,
+                x / p.tonase_basah_t,
+                &num.set_num_format("0.00%"),
+            )?;
+        } else {
+            sheet.write_string_with_format(row, 8, "—", &centered(&text))?;
         }
     }
     let total = piles.len() as u32 + 1;
-    sheet.write_string_with_format(total, 1, "Total", header)?;
-    sheet.write_row_with_format(
-        total,
-        2,
-        [blend.wet_t, blend.dry_t, 100.],
-        &header.clone().set_num_format("#,##0.00"),
-    )?;
+    let total_style = cell(INK).set_font_color(0xFFFFFF).set_bold();
+    let num = numeric(&total_style);
+    sheet
+        .set_row_height(total, 28)?
+        .write_blank(total, 0, &total_style)?
+        .write_string_with_format(total, 1, "Total", &total_style)?
+        .write_row_with_format(total, 2, [blend.wet_t, blend.dry_t, 100.], &num)?;
     if let Some(rit) = counts {
-        sheet.write_number_with_format(total, 5, rit.iter().sum::<u64>() as f64, header)?;
+        sheet.write_number_with_format(
+            total,
+            5,
+            rit.iter().sum::<u64>() as f64,
+            &centered(&total_style),
+        )?;
+    } else {
+        sheet.write_number_with_format(total, 5, blend.quality.water, &num)?;
+    }
+    sheet
+        .write_row_with_format(total, 6, [stock, stock - blend.wet_t], &num)?
+        .write_number_with_format(total, 8, blend.wet_t / stock, &num.set_num_format("0.00%"))?;
+    let info = cell(PALE).set_bold();
+    let row = total + 2;
+    sheet
+        .set_row_height(total + 1, 8)?
+        .write_string_with_format(row, 0, "Target (t)", &info)?
+        .write_number_with_format(row, 1, out.target.wet_t, &numeric(&info))?
+        .write_string_with_format(row, 2, "Selisih (t)", &info)?
+        .write_number_with_format(
+            row,
+            3,
+            blend.wet_t - out.target.wet_t,
+            &numeric(&info).set_num_format(DELTA),
+        )?
+        .write_string_with_format(row, 4, "Capaian", &info)?
+        .write_number_with_format(
+            row,
+            5,
+            blend.wet_t / out.target.wet_t,
+            &numeric(&info).set_num_format("0.00%"),
+        )?;
+    if let (Some(_), Some(cap)) = (counts, out.capacity) {
+        sheet
+            .merge_range(row, 6, row, 7, "Kapasitas truk (t/rit)", &info)?
+            .write_number_with_format(row, 8, cap, &numeric(&info))?;
+    } else {
+        sheet.merge_range(row, 6, row, 8, "Alokasi sebelum pembulatan rit", &info)?;
+    }
+    let q = blend.quality;
+    sheet.write_string_with_format(row + 1, 0, "Mutu (%)", &info)?;
+    for (col, (name, value)) in [1, 3, 5, 7].into_iter().zip([
+        ("Al₂O₃", q.al),
+        ("R-SiO₂", q.si),
+        ("Fe₂O₃", q.fe),
+        ("Air", q.water),
+    ]) {
+        sheet
+            .write_string_with_format(row + 1, col, name, &info)?
+            .write_number_with_format(row + 1, col + 1, value, &numeric(&info))?;
     }
     Ok(())
 }

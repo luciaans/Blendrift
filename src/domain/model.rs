@@ -50,7 +50,7 @@ pub enum Parameter {
 }
 
 impl Parameter {
-    pub(super) fn excess(self, q: Quality, limit: f64) -> f64 {
+    pub(crate) fn excess(self, q: Quality, limit: f64) -> f64 {
         match self {
             Self::Al => limit - q.al,
             Self::Si => q.si - limit,

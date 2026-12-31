@@ -66,10 +66,25 @@ fn laporan_rit_dan_impor_ulang() -> TestResult {
     assert_eq!(sheet[(13, 1)], 990.);
     assert_eq!(sheet[(13, 3)], -10.);
     assert_eq!(sheet[(13, 5)], "Lolos");
+    assert_eq!(sheet[(13, 6)], 1010.);
+    assert_eq!(sheet[(13, 7)], 0.99);
+    assert_eq!(sheet[(6, 7)], "Lolos");
+    assert_eq!(sheet[(8, 7)], "Tanpa batas");
+    assert_eq!(sheet[(8, 6)], Data::Empty);
+    for (row, expected) in [(6, "0.09"), (7, "0.54")] {
+        let Data::Float(distance) = sheet[(row, 6)] else {
+            panic!("Jarak harus numerik")
+        };
+        assert_eq!(format!("{distance:.2}"), expected);
+    }
     let loads = book.worksheet_range("Daftar muat")?;
     assert_eq!(loads[(1, 5)], 16.);
     assert_eq!(loads[(2, 5)], 17.);
     assert_eq!(loads[(3, 2)], 990.);
+    assert_eq!(loads[(1, 7)], 520.);
+    assert_eq!(loads[(2, 7)], 490.);
+    assert_eq!(loads[(3, 8)], 0.495);
+    assert_eq!(loads[(5, 8)], 30.);
     let opt = book.worksheet_range("Optimasi")?;
     let Data::Float(a) = opt[(1, 2)] else {
         panic!("Tonase harus numerik")
@@ -107,7 +122,10 @@ fn daftar_gagal_tidak_diterbitkan() -> TestResult {
     let report = Report::new(&piles, Some(250.), 0.)?;
     let mut book: Xlsx<_> = open_workbook(&report.0)?;
     assert_eq!(book.sheet_names().len(), 3);
-    assert_eq!(book.worksheet_range("Ringkasan")?[(13, 5)], "Tidak lolos");
+    let sheet = book.worksheet_range("Ringkasan")?;
+    assert_eq!(sheet[(13, 5)], "Tidak lolos");
+    assert_eq!(sheet[(6, 7)], "Tidak lolos");
+    assert!(matches!(sheet[(6,6)],Data::Float(v) if v<0.));
     Ok(())
 }
 
