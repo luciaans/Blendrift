@@ -98,7 +98,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             ui.selectable_value(&mut app.show_trips, true, "Daftar muat");
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if primary(ui, "\u{e896}   Ekspor Excel").clicked()
+            if file_button(ui, "Ekspor Excel", false, true).clicked()
                 && let Some(mut path) = rfd::FileDialog::new()
                     .add_filter("Excel", &["xlsx"])
                     .set_file_name("Blendrift.xlsx")

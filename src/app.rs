@@ -16,6 +16,7 @@ pub enum Page {
 
 #[derive(Default)]
 pub struct App {
+    pub logo: Option<egui::TextureHandle>,
     pub page: Page,
     pub piles: Vec<Stockpile>,
     pub filename: String,

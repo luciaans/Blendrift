@@ -26,9 +26,15 @@ pub fn configure(ctx: &Context) {
         let mut list = fallback.clone();
         for name in [file, "segmdl2.ttf"] {
             if let Ok(bytes) = std::fs::read(windows.join(name)) {
-                fonts
-                    .font_data
-                    .insert(name.into(), FontData::from_owned(bytes).into());
+                let mut data = FontData::from_owned(bytes);
+                if name == file {
+                    // Sejajarkan huruf Segoe UI dengan garis tengah ikon Windows.
+                    data = data.tweak(FontTweak {
+                        y_offset_factor: -0.13,
+                        ..Default::default()
+                    });
+                }
+                fonts.font_data.insert(name.into(), data.into());
                 list.insert(0, name.into());
             }
         }
@@ -110,17 +116,60 @@ fn card(ui: &Ui) -> Frame {
         .stroke(ui.visuals().widgets.noninteractive.bg_stroke)
 }
 
+fn primary_style(ui: &mut Ui) {
+    let v = ui.visuals_mut();
+    for (w, fill) in [
+        (&mut v.widgets.inactive, Color32::from_rgb(163, 76, 24)),
+        (&mut v.widgets.hovered, Color32::from_rgb(186, 88, 27)),
+        (&mut v.widgets.active, Color32::from_rgb(128, 57, 17)),
+    ] {
+        w.weak_bg_fill = fill;
+        w.bg_stroke = Stroke::NONE;
+    }
+}
+
+fn file_button(ui: &mut Ui, title: &str, upload: bool, filled: bool) -> Response {
+    ui.scope(|ui| {
+        if filled {
+            primary_style(ui);
+        }
+        let color = if filled {
+            Color32::WHITE
+        } else {
+            ui.visuals().text_color()
+        };
+        let id = IdSalt::new("transfer");
+        let button = Button::new((
+            Atom::custom(id, Vec2::splat(18.)),
+            bold(title, 15.).color(color),
+        ))
+        .gap(9.)
+        .min_size(vec2(0., 40.))
+        .atom_ui(ui);
+        if let Some(rect) = button.rect(id) {
+            let at = |x, y| rect.center() + vec2(x, y);
+            let stroke = Stroke::new(1.6, color);
+            let dir = if upload { -1. } else { 1. };
+            let tip = if upload { -7. } else { 3. };
+            let wing = tip - dir * 4.5;
+            ui.painter().line_segment([at(0., -7.), at(0., 3.)], stroke);
+            ui.painter().add(Shape::line(
+                vec![at(-4.5, wing), at(0., tip), at(4.5, wing)],
+                stroke,
+            ));
+            ui.painter().add(Shape::line(
+                vec![at(-7., 3.5), at(-7., 7.), at(7., 7.), at(7., 3.5)],
+                stroke,
+            ));
+        }
+        button.response
+    })
+    .inner
+}
+
 fn primary(ui: &mut Ui, title: &str) -> Response {
     ui.scope(|ui| {
-        let v = ui.visuals_mut();
-        for (w, fill) in [
-            (&mut v.widgets.inactive, Color32::from_rgb(163, 76, 24)),
-            (&mut v.widgets.hovered, Color32::from_rgb(186, 88, 27)),
-            (&mut v.widgets.active, Color32::from_rgb(128, 57, 17)),
-        ] {
-            w.weak_bg_fill = fill;
-            w.bg_stroke = Stroke::NONE;
-        }
+        primary_style(ui);
         ui.add(Button::new(bold(title, 15.).color(Color32::WHITE)).min_size(vec2(128., 40.)))
     })
     .inner
@@ -136,17 +185,9 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
     ui.visuals_mut().override_text_color = Some(PALE);
     ui.add_space(10.);
     ui.horizontal(|ui| {
-        let (r, _) = ui.allocate_exact_size(vec2(32., 34.), Sense::hover());
-        for (i, c) in [PEACH, COPPER, Color32::from_rgb(144, 75, 39)]
-            .into_iter()
-            .enumerate()
-        {
-            let pt = |x, y| r.min + vec2(x, y + i as f32 * 10.);
-            ui.painter().add(Shape::convex_polygon(
-                vec![pt(0., 6.), pt(21., 0.), pt(32., 5.), pt(11., 11.)],
-                c,
-                Stroke::NONE,
-            ));
+        ui.spacing_mut().item_spacing.x = 7.;
+        if let Some(logo) = &app.logo {
+            ui.image((logo.id(), vec2(48., 48.)));
         }
         ui.label(bold("Blendrift", 25.).color(PALE));
     });
@@ -161,26 +202,21 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
     v.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
     v.widgets.hovered.weak_bg_fill = Color32::from_white_alpha(21);
     v.widgets.active.weak_bg_fill = Color32::from_white_alpha(36);
-    for (page, label, num, enabled) in [
-        (Page::Data, "\u{e80a}    Data", "01", true),
-        (
-            Page::Target,
-            "\u{e9d2}    Target",
-            "02",
-            !app.piles.is_empty(),
-        ),
-        (
-            Page::Result,
-            "\u{e9d9}    Hasil",
-            "03",
-            app.output.is_some(),
-        ),
+    for (page, icon, label, enabled) in [
+        (Page::Data, "\u{e80a}", "Data", true),
+        (Page::Target, "\u{e9d2}", "Target", !app.piles.is_empty()),
+        (Page::Result, "\u{e9d9}", "Hasil", app.output.is_some()),
     ] {
         let active = app.page == page;
-        let mut button = Button::new(bold(label, 16.).color(if active { PEACH } else { PALE }))
-            .right_text(bold(num, 12.).color(if active { PEACH } else { Color32::LIGHT_GRAY }))
-            .stroke(Stroke::NONE)
-            .min_size(vec2(ui.available_width(), 46.));
+        let color = if active { PEACH } else { PALE };
+        let mut button = Button::new((
+            RichText::new(icon).size(16.).color(color),
+            bold(label, 16.).color(color),
+            Atom::grow(),
+        ))
+        .gap(13.)
+        .stroke(Stroke::NONE)
+        .min_size(vec2(ui.available_width(), 46.));
         if active {
             button = button.fill(Color32::from_rgb(46, 65, 65));
         }

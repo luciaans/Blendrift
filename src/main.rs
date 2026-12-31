@@ -3,9 +3,17 @@
 mod app;
 mod ui;
 
-fn main() -> eframe::Result {
+const LOGO: &[u8] = include_bytes!("../assets/blendrift.png");
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let icon = eframe::icon_data::from_png_bytes(LOGO)?;
+    let logo = eframe::egui::ColorImage::from_rgba_unmultiplied(
+        [icon.width as usize, icon.height as usize],
+        &icon.rgba,
+    );
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
+            .with_icon(icon)
             .with_min_inner_size([1100., 700.])
             .with_inner_size([1180., 760.]),
         ..Default::default()
@@ -15,7 +23,22 @@ fn main() -> eframe::Result {
         options,
         Box::new(|cc| {
             ui::configure(&cc.egui_ctx);
-            Ok(Box::new(app::App::default()))
+            let logo = cc
+                .egui_ctx
+                .load_texture("Blendrift", logo, Default::default());
+            Ok(Box::new(app::App {
+                logo: Some(logo),
+                ..Default::default()
+            }))
         }),
-    )
+    )?;
+    Ok(())
+}
+
+#[test]
+fn logo_windows_sesuai_sidebar() -> Result<(), Box<dyn std::error::Error>> {
+    let icon = eframe::icon_data::from_png_bytes(LOGO)?;
+    assert_eq!((icon.width, icon.height), (256, 256));
+    assert!(include_bytes!("../assets/blendrift.ico").ends_with(LOGO));
+    Ok(())
 }

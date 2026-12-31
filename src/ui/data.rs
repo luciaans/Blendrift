@@ -1,5 +1,5 @@
 use super::*;
-use blendrift::io::FIELDS;
+use blendrift::{domain::Stockpile, io::FIELDS};
 use egui_extras::{Column, TableBuilder};
 use rfd::FileDialog;
 use std::{fs::File, io::Write};
@@ -24,17 +24,14 @@ fn template(app: &mut App) {
 
 fn actions(ui: &mut Ui, app: &mut App) {
     ui.horizontal(|ui| {
-        if primary(ui, "\u{e898}   Impor file").clicked()
+        if file_button(ui, "Impor file", true, true).clicked()
             && let Some(path) = FileDialog::new()
                 .add_filter("Stockpile", &["csv", "xlsx"])
                 .pick_file()
         {
             app.load(&path);
         }
-        if ui
-            .add(Button::new("\u{e896}   Unduh template").min_size(vec2(0., 40.)))
-            .clicked()
-        {
+        if file_button(ui, "Unduh template", false, false).clicked() {
             template(app);
         }
     });
@@ -122,19 +119,18 @@ fn stockpile_sketch(ui: &Ui, rect: Rect) {
             };
             painter.add(Shape::closed_line(ring, stroke));
         }
-        let bend = top + vec2(side * 32., -30.) * scale;
+        let bend = point(x + side * 44., -86.);
         let tag = bend + vec2(side * 34., 0.) * scale;
         painter.add(Shape::line(vec![top, bend, tag], Stroke::new(1., color)));
         painter.circle(top, 5. * scale, paper, Stroke::new(1., color));
         painter.circle_filled(top, 2.4 * scale, color);
-        painter.circle_filled(tag, 11. * scale, color);
-        painter.text(
-            tag,
-            Align2::CENTER_CENTER,
-            label,
+        painter.circle_filled(tag, 12. * scale, color);
+        let glyph = painter.layout_no_wrap(
+            label.into(),
             FontId::new(14. * scale, FontFamily::Name("heading".into())),
             paper,
         );
+        painter.galley(tag - glyph.mesh_bounds.center().to_vec2(), glyph, paper);
     }
 }
 
@@ -168,42 +164,106 @@ fn empty(ui: &mut Ui, app: &mut App) {
             .weak(),
     );
     ui.add_space(4.);
-    card(ui).inner_margin(14).show(ui, |ui| {
-        let w = ui.available_width() - 72.;
-        TableBuilder::new(ui)
-            .striped(true)
-            .vscroll(false)
-            .cell_layout(Layout::left_to_right(Align::Center))
-            .column(Column::exact(w * 0.07))
-            .column(Column::remainder())
-            .column(Column::exact(w * 0.18))
-            .column(Column::exact(w * 0.15))
-            .columns(Column::exact(w * 0.14), 3)
-            .header(30., |mut row| {
-                for name in FIELDS {
-                    row.col(|ui| {
-                        ui.label(bold(name, 13.));
-                    });
-                }
-            })
-            .body(|mut body| {
-                let example = include_bytes!("../../contoh/stockpile.csv");
-                for record in csv::Reader::from_reader(example.as_slice())
-                    .records()
-                    .take(2)
-                    .flatten()
+    static EXAMPLE: std::sync::LazyLock<Vec<Stockpile>> = std::sync::LazyLock::new(|| {
+        let file = include_bytes!("../../contoh/stockpile.csv");
+        csv::Reader::from_reader(file.as_slice())
+            .deserialize()
+            .take(2)
+            .flatten()
+            .collect()
+    });
+    stockpile_table(ui, &EXAMPLE, true);
+}
+
+fn stockpile_table(ui: &mut Ui, piles: &[Stockpile], example: bool) {
+    let bg = if ui.visuals().dark_mode {
+        Color32::from_rgb(42, 65, 67)
+    } else {
+        Color32::from_rgb(229, 237, 235)
+    };
+    card(ui)
+        .inner_margin(Margin::symmetric(14, 6))
+        .show(ui, |ui| {
+            let header_h = if example { 56. } else { 36. };
+            let pos = ui.next_widget_position();
+            ui.painter().rect_filled(
+                Rect::from_min_size(
+                    pos - vec2(14., 6.),
+                    vec2(ui.available_width() + 28., header_h + 10.),
+                ),
+                CornerRadius {
+                    nw: 10,
+                    ne: 10,
+                    ..Default::default()
+                },
+                bg,
+            );
+            ui.spacing_mut().item_spacing = vec2(10., 6.);
+            let width = (ui.available_width() - 60.) / 9.;
+            let mut table = TableBuilder::new(ui)
+                .striped(true)
+                .vscroll(!example)
+                .max_scroll_height(340.)
+                .cell_layout(Layout::left_to_right(Align::Center))
+                .column(Column::exact(width * 0.76).clip(true))
+                .column(Column::remainder().clip(true));
+            for factor in [1.56, 1.39, 1.12, 1.12, 1.12] {
+                table = table.column(Column::exact(width * factor).clip(true));
+            }
+            let table = table.header(header_h, |mut row| {
+                for (i, title) in [
+                    "ID",
+                    "Stockpile",
+                    "Tonase basah (t)",
+                    "Kadar air (%)",
+                    "Al₂O₃ (%)",
+                    "R-SiO₂ (%)",
+                    "Fe₂O₃ (%)",
+                ]
+                .iter()
+                .enumerate()
                 {
-                    body.row(30., |mut row| {
-                        for value in &record {
-                            row.col(|ui| {
-                                ui.label(value);
+                    row.col(|ui| {
+                        ui.vertical_centered(|ui| {
+                            let align = if i >= 2 { Align::Max } else { Align::Min };
+                            ui.with_layout(Layout::top_down(align), |ui| {
+                                ui.spacing_mut().item_spacing.y = 3.;
+                                ui.add_space(if example { 7. } else { 6. });
+                                ui.label(bold(*title, 14.));
+                                if example {
+                                    ui.label(RichText::new(FIELDS[i]).size(12.).weak());
+                                }
                             });
-                        }
+                        });
                     });
                 }
             });
-    });
-    ui.weak("Tonase dalam ton basah. Kadar air dan oksida dalam persen.");
+            table.body(|body| {
+                body.rows(36., piles.len(), |mut row| {
+                    let p = &piles[row.index()];
+                    row.col(|ui| {
+                        ui.label(bold(&p.id, 14.)).on_hover_text(&p.id);
+                    });
+                    row.col(|ui| {
+                        ui.label(&p.nama).on_hover_text(&p.nama);
+                    });
+                    for value in [
+                        p.tonase_basah_t,
+                        p.kadar_air_pct,
+                        p.al2o3_pct,
+                        p.rsio2_pct,
+                        p.fe2o3_pct,
+                    ] {
+                        row.col(|ui| {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.label(format!("{value:.2}"))
+                                    .on_hover_text(value.to_string());
+                            });
+                        });
+                    }
+                });
+            });
+        });
 }
 
 pub fn show(ui: &mut Ui, app: &mut App) {
@@ -223,51 +283,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 app.filename,
                 app.piles.len()
             ));
-            card(ui).show(ui, |ui| {
-                TableBuilder::new(ui)
-                    .striped(true)
-                    .max_scroll_height(340.)
-                    .cell_layout(Layout::left_to_right(Align::Center))
-                    .column(Column::initial(74.).clip(true))
-                    .column(Column::remainder().clip(true))
-                    .columns(Column::exact(92.), 5)
-                    .header(32., |mut row| {
-                        for label in [
-                            "ID",
-                            "Nama",
-                            "Basah (t)",
-                            "Air %",
-                            "Al₂O₃ %",
-                            "R-SiO₂ %",
-                            "Fe₂O₃ %",
-                        ] {
-                            row.col(|ui| {
-                                ui.label(bold(label, 14.));
-                            });
-                        }
-                    })
-                    .body(|body| {
-                        body.rows(30., app.piles.len(), |mut row| {
-                            let p = &app.piles[row.index()];
-                            for text in [&p.id, &p.nama] {
-                                row.col(|ui| {
-                                    ui.label(text).on_hover_text(text);
-                                });
-                            }
-                            for v in [
-                                p.tonase_basah_t,
-                                p.kadar_air_pct,
-                                p.al2o3_pct,
-                                p.rsio2_pct,
-                                p.fe2o3_pct,
-                            ] {
-                                row.col(|ui| {
-                                    ui.label(format!("{v:.2}"));
-                                });
-                            }
-                        })
-                    });
-            });
+            stockpile_table(ui, &app.piles, false);
         }
     }
     if let Some(msg) = &app.notice {
