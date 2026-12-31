@@ -4,10 +4,8 @@ use std::time::{Duration, Instant};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
-fn data() -> Result<Vec<Stockpile>, csv::Error> {
-    csv::Reader::from_reader(include_bytes!("../contoh/stockpile.csv").as_slice())
-        .deserialize()
-        .collect()
+fn data() -> Result<Vec<Stockpile>, blendrift::io::ImportError> {
+    blendrift::io::import("contoh/stockpile.csv")
 }
 
 fn target() -> Target {
