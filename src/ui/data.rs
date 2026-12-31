@@ -40,6 +40,68 @@ fn actions(ui: &mut Ui, app: &mut App) {
     });
 }
 
+// Sketsa kontur ilustratif untuk dua stockpile pada contoh file.
+fn stockpile_sketch(ui: &Ui, rect: Rect) {
+    let painter = ui.painter_at(rect);
+    let scale = (rect.width() / 440.).min(rect.height() / 234.);
+    let point = |x, y| rect.center() + vec2(x, y) * scale;
+    let paper = ui.visuals().window_fill;
+    let line = ui.visuals().weak_text_color();
+    let accent = if ui.visuals().dark_mode {
+        PEACH
+    } else {
+        COPPER
+    };
+    for i in -8..=8 {
+        let x = i as f32 * 13.;
+        for side in [-1., 1.] {
+            painter.line_segment(
+                [
+                    point(x - 104., 30. + side * (x + 104.) * 0.36),
+                    point(x + 104., 30. + side * (x - 104.) * 0.36),
+                ],
+                Stroke::new(0.7, line.gamma_multiply(0.27)),
+            );
+        }
+    }
+    for (label, x, y, radius, height, color) in [
+        ("B", 75., 12., 95., 58., line),
+        ("A", -60., 46., 114., 94., accent),
+    ] {
+        let levels = (height / 5.) as usize;
+        for level in 0..=levels {
+            let t = level as f32 / levels as f32;
+            let ring = (0..72)
+                .map(|i| {
+                    let a = i as f32 * std::f32::consts::TAU / 72.;
+                    let r = radius
+                        * (1. - 0.87 * t)
+                        * (1. + 0.055 * (3. * a + t + x).sin() + 0.025 * (5. * a - t).cos());
+                    point(
+                        x + r * a.cos() - 14. * t,
+                        y + r * 0.38 * a.sin() - height * t,
+                    )
+                })
+                .collect();
+            painter.add(Shape::convex_polygon(
+                ring,
+                paper.blend(color.gamma_multiply(0.10)),
+                Stroke::new(1., color),
+            ));
+        }
+        let top = point(x - 14., y - height);
+        painter.circle_filled(top, 2.5, color);
+        painter.line_segment([top, top - vec2(0., 24.)], Stroke::new(1., color));
+        painter.text(
+            top - vec2(0., 27.),
+            Align2::CENTER_BOTTOM,
+            label,
+            FontId::monospace(14.),
+            color,
+        );
+    }
+}
+
 fn empty(ui: &mut Ui, app: &mut App) {
     let width = ui.available_width();
     let h = (width * 0.28).clamp(228., 300.);
@@ -49,16 +111,7 @@ fn empty(ui: &mut Ui, app: &mut App) {
         let rect = ui.min_rect();
         let split = rect.left() + rect.width() * 0.48;
         let image = Rect::from_min_max(pos2(split, rect.top()), rect.max);
-        let aspect = image.aspect_ratio() / 2.;
-        let extent = vec2(aspect.min(1.), aspect.recip().min(1.));
-        Image::new(include_image!("../../assets/haul.png"))
-            .uv(Rect::from_center_size(pos2(0.5, 0.5), extent))
-            .corner_radius(CornerRadius {
-                ne: 10,
-                se: 10,
-                ..Default::default()
-            })
-            .paint_at(ui, image);
+        stockpile_sketch(ui, image);
         let content = Rect::from_min_max(
             rect.min + vec2(24., (h - 124.) / 2.),
             image.left_bottom() - vec2(12., 0.),

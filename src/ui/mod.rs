@@ -15,7 +15,6 @@ fn bold(text: impl Into<String>, size: f32) -> RichText {
 }
 
 pub fn configure(ctx: &Context) {
-    egui_extras::install_image_loaders(ctx);
     let mut fonts = FontDefinitions::default();
     let fallback = fonts.families[&FontFamily::Proportional].clone();
     let windows =
