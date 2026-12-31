@@ -158,23 +158,22 @@ fn empty(ui: &mut Ui, app: &mut App) {
         });
     });
     ui.add_space(17.);
-    ui.label(bold("Panduan pengisian", 18.));
-    ui.label("Gunakan satu baris untuk setiap stockpile dengan ID yang unik.");
-    ui.label("Masukkan tonase basah dalam ton dan kadar dalam persen. Tulis 12,5% sebagai 12.5.");
-    ui.add_space(4.);
-    ui.collapsing(bold("Lihat contoh CSV", 15.), |ui| {
-        card(ui).inner_margin(14).show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.add(
-                Label::new(
-                    RichText::new(include_str!("../../contoh/stockpile.csv").trim_end())
-                        .monospace()
-                        .size(14.),
-                )
-                .selectable(true),
-            );
-        });
+    ui.label(bold("Contoh data stockpile", 18.));
+    ui.label(
+        RichText::new(
+            "Gunakan ID unik dan titik untuk desimal. Pertahankan nama kolom pada template.",
+        )
+        .weak(),
+    );
+    static EXAMPLE: std::sync::LazyLock<Vec<Stockpile>> = std::sync::LazyLock::new(|| {
+        let file = include_bytes!("../../contoh/stockpile.csv");
+        csv::Reader::from_reader(file.as_slice())
+            .deserialize()
+            .take(2)
+            .flatten()
+            .collect()
     });
+    stockpile_table(ui, &EXAMPLE);
 }
 
 fn stockpile_table(ui: &mut Ui, piles: &[Stockpile]) {
