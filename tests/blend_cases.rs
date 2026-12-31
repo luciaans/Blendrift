@@ -138,6 +138,19 @@ fn rit_gagal_mutu_dan_stok() -> TestResult {
 }
 
 #[test]
+fn setengah_rit_desimal_dibulatkan_ke_atas() -> TestResult {
+    let mut p = data()?;
+    p[0].tonase_basah_t = 1100.;
+    let mut t = target();
+    for (wet, expected) in [(1025.099, 33), (1025.1, 34), (1025.101, 34)] {
+        t.wet_t = wet;
+        let plan = trips(&p, &t, &[wet, 0.], 30.6)?;
+        assert_eq!(plan.counts, [expected, 0]);
+    }
+    Ok(())
+}
+
+#[test]
 fn rit_desimal() -> TestResult {
     let mut p = data()?;
     p[0].tonase_basah_t = 0.3;

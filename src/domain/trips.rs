@@ -14,7 +14,13 @@ pub fn trips(
     if !capacity.is_finite() || capacity <= 0. {
         return Err(Error::Invalid("Kapasitas truk harus positif dan hingga"));
     }
-    let n = (target.wet_t / capacity).round();
+    let ratio = target.wet_t / capacity;
+    // Pembagian desimal bisa jatuh satu langkah f64 di bawah setengah rit.
+    let n = if ratio.fract() > 0. && ratio.next_up().fract() == 0.5 {
+        ratio.ceil()
+    } else {
+        ratio.round()
+    };
     if !(1.0..=9_007_199_254_740_991.).contains(&n) {
         return Err(Error::Invalid("Jumlah rit nol atau di luar rentang hitung"));
     }
