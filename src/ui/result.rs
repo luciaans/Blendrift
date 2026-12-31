@@ -98,10 +98,25 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             ui.selectable_value(&mut app.show_trips, true, "Daftar muat");
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.add_enabled(false, Button::new("Ekspor Excel"))
-                .on_disabled_hover_text("Ekspor belum tersedia.");
+            if primary(ui, "\u{e896}   Ekspor Excel").clicked()
+                && let Some(mut path) = rfd::FileDialog::new()
+                    .add_filter("Excel", &["xlsx"])
+                    .set_file_name("Blendrift.xlsx")
+                    .save_file()
+            {
+                if path.extension().is_none() {
+                    path.set_extension("xlsx");
+                }
+                app.export_notice = Some(match blendrift::io::export(&path, &app.piles, out) {
+                    Ok(()) => format!("✓  Laporan disimpan di {}", path.display()),
+                    Err(e) => format!("⚠  {e}"),
+                });
+            }
         });
     });
+    if let Some(message) = &app.export_notice {
+        ui.label(message);
+    }
     let plan = match &out.trips {
         Some(Ok(plan)) if app.show_trips => Some(plan),
         Some(Err(e)) if app.show_trips => {

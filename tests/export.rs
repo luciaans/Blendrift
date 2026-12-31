@@ -1,0 +1,143 @@
+use blendrift::{
+    domain::{self, Output, Quality, Stockpile, Target},
+    io::{ExportError, export, import},
+};
+use calamine::{Data, Reader, Xlsx, open_workbook};
+use std::{fs, path::PathBuf};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+struct Report(PathBuf);
+
+impl Report {
+    fn new(
+        piles: &[Stockpile],
+        capacity: Option<f64>,
+        margin: f64,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        let target = Target {
+            wet_t: 1000.,
+            al_min: 47.,
+            si_max: 6.,
+            fe_max: None,
+            water_max: None,
+            margin: Quality {
+                al: margin,
+                ..Default::default()
+            },
+        };
+        let blend = domain::optimize(piles, &target)?;
+        let trips = capacity.map(|c| domain::trips(piles, &target, &blend.amounts, c));
+        let out = Output {
+            target,
+            blend,
+            capacity,
+            trips,
+        };
+        let path = std::env::temp_dir().join(format!(
+            "blendrift-export-{}-{:?}.xlsx",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        export(&path, piles, &out)?;
+        Ok(Self(path))
+    }
+}
+impl Drop for Report {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+#[test]
+fn laporan_rit_dan_impor_ulang() -> TestResult {
+    let piles = import("contoh/stockpile.csv")?;
+    let report = Report::new(&piles, Some(30.), 0.)?;
+    let mut book: Xlsx<_> = open_workbook(&report.0)?;
+    assert_eq!(
+        book.sheet_names(),
+        ["Data", "Ringkasan", "Optimasi", "Daftar muat"]
+    );
+    let sheet = book.worksheet_range("Ringkasan")?;
+    assert!(matches!(sheet[(1, 1)], Data::DateTime(_)));
+    assert_eq!(sheet[(1, 3)], env!("CARGO_PKG_VERSION"));
+    assert_eq!(sheet[(3, 1)], 1000.);
+    assert_eq!(sheet[(3, 3)], 30.);
+    assert_eq!(sheet[(13, 1)], 990.);
+    assert_eq!(sheet[(13, 3)], -10.);
+    assert_eq!(sheet[(13, 5)], "Lolos");
+    let loads = book.worksheet_range("Daftar muat")?;
+    assert_eq!(loads[(1, 5)], 16.);
+    assert_eq!(loads[(2, 5)], 17.);
+    assert_eq!(loads[(3, 2)], 990.);
+    let opt = book.worksheet_range("Optimasi")?;
+    let Data::Float(a) = opt[(1, 2)] else {
+        panic!("Tonase harus numerik")
+    };
+    assert_eq!(format!("{a:.2}"), "470.59");
+    assert!((a - 8000. / 17.).abs() < 1e-6);
+    let data = import(&report.0)?;
+    assert_eq!(data.len(), 2);
+    assert_eq!(data[1].id, "B");
+    assert_eq!(data[1].kadar_air_pct, 20.);
+    Ok(())
+}
+
+#[test]
+fn margin_tanpa_truk_dan_teks_literal() -> TestResult {
+    let mut piles = import("contoh/stockpile.csv")?;
+    piles[0].nama = "=1+2".into();
+    let report = Report::new(&piles, None, 0.5)?;
+    let mut book: Xlsx<_> = open_workbook(&report.0)?;
+    assert_eq!(book.sheet_names().len(), 3);
+    let sheet = book.worksheet_range("Ringkasan")?;
+    assert_eq!(sheet[(6, 1)], 47.);
+    assert_eq!(sheet[(6, 2)], 0.5);
+    assert_eq!(sheet[(6, 3)], 47.5);
+    assert_eq!(sheet[(8, 1)], Data::Empty);
+    assert_eq!(book.worksheet_range("Optimasi")?[(1, 1)], "=1+2");
+    assert_eq!(import(&report.0)?[0].nama, "=1+2");
+    Ok(())
+}
+
+#[test]
+fn daftar_gagal_tidak_diterbitkan() -> TestResult {
+    let mut piles = import("contoh/stockpile.csv")?;
+    piles[0].tonase_basah_t = 480.;
+    let report = Report::new(&piles, Some(250.), 0.)?;
+    let mut book: Xlsx<_> = open_workbook(&report.0)?;
+    assert_eq!(book.sheet_names().len(), 3);
+    assert_eq!(book.worksheet_range("Ringkasan")?[(13, 5)], "Tidak lolos");
+    Ok(())
+}
+
+#[test]
+fn file_tidak_ditimpa() -> TestResult {
+    let piles = import("contoh/stockpile.csv")?;
+    let report = Report::new(&piles, None, 0.)?;
+    let before = fs::read(&report.0)?;
+    let target = Target {
+        wet_t: 500.,
+        al_min: 47.,
+        si_max: 6.,
+        fe_max: None,
+        water_max: None,
+        margin: Quality::default(),
+    };
+    let out = Output {
+        target,
+        blend: domain::optimize(&piles, &target)?,
+        capacity: None,
+        trips: None,
+    };
+    assert!(matches!(
+        export(&report.0, &piles, &out),
+        Err(ExportError::Exists)
+    ));
+    assert_eq!(before, fs::read(&report.0)?);
+    assert!(matches!(
+        export(&report.0.with_extension("csv"), &piles, &out),
+        Err(ExportError::Extension)
+    ));
+    Ok(())
+}

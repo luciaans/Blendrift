@@ -11,6 +11,7 @@ egui_extras = "0.38.1"
 egui_plot = "0.39.0"
 good_lp = { version = "1.16.0", default-features = false, features = ["microlp"] }
 rfd = "0.18.0"
+rust_xlsxwriter = "0.107.0"
 serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.28"
 
@@ -27,5 +28,4 @@ codegen-units = 1
 strip = true
 
 [dev-dependencies]
-rust_xlsxwriter = "0.107.0"
 approx = "0.7.2"

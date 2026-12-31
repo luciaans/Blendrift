@@ -1,6 +1,6 @@
 use crate::ui::{self, target::Form};
 use blendrift::{
-    domain::{self, BlendResult, Stockpile, Target, TripPlan},
+    domain::{self, Output, Stockpile},
     io,
 };
 use eframe::egui;
@@ -14,12 +14,6 @@ pub enum Page {
     Result,
 }
 
-pub struct Output {
-    pub target: Target,
-    pub blend: BlendResult,
-    pub trips: Option<Result<TripPlan, domain::Error>>,
-}
-
 #[derive(Default)]
 pub struct App {
     pub page: Page,
@@ -31,12 +25,14 @@ pub struct App {
     pub show_trips: bool,
     pub error: Option<String>,
     pub notice: Option<String>,
+    pub export_notice: Option<String>,
 }
 
 impl App {
     pub fn invalidate(&mut self) {
         self.stale = self.output.is_some();
         self.error = None;
+        self.export_notice = None;
     }
 
     pub fn load(&mut self, path: &Path) {
@@ -74,6 +70,7 @@ impl App {
         Ok(Output {
             target,
             blend,
+            capacity,
             trips,
         })
     }

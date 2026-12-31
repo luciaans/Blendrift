@@ -91,6 +91,14 @@ pub struct TripPlan {
     pub passed: bool,
 }
 
+#[derive(Debug)]
+pub struct Output {
+    pub target: Target,
+    pub blend: BlendResult,
+    pub capacity: Option<f64>,
+    pub trips: Option<Result<TripPlan, Error>>,
+}
+
 #[derive(Debug, Error)]
 pub enum Error {
     #[error("Stockpile ke-{row}, {field}: {reason}")]
