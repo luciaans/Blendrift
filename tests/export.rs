@@ -104,6 +104,19 @@ fn laporan_maksimum_sebelum_rit() -> TestResult {
 }
 
 #[test]
+fn excel_batas_ambil_tetap_saat_impor_ulang() -> TestResult {
+    let piles = import("samples/limits.csv")?;
+    let report = Report::new(&piles, Some(30.), 0.)?;
+    let restored = import(&report.0)?;
+    assert_eq!(restored[0].min_take_t, Some(500.));
+    assert_eq!(restored[0].max_take_t, Some(700.));
+    assert_eq!(restored[1].min_take_t, None);
+    assert_eq!(restored[1].max_take_t, Some(600.));
+    assert_eq!(restored[1].tonase_basah_t, 1000.);
+    Ok(())
+}
+
+#[test]
 fn english_report_round_trip() -> TestResult {
     let piles = import("samples/stockpile.csv")?;
     let report = Report::localized(&piles, Some(30.), 0., blendrift::Language::En)?;

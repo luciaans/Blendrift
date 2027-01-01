@@ -1,5 +1,8 @@
 use super::*;
-use blendrift::{domain::Stockpile, io::FIELDS};
+use blendrift::{
+    domain::Stockpile,
+    io::{FIELDS, LIMIT_FIELDS},
+};
 use egui_extras::{Column, TableBuilder};
 use rfd::FileDialog;
 use std::{fs::File, io::Write};
@@ -12,7 +15,9 @@ fn template(app: &mut App) {
         .save_file()
     {
         app.notice = Some(
-            match File::create_new(&path).and_then(|mut f| writeln!(f, "{}", FIELDS.join(","))) {
+            match File::create_new(&path)
+                .and_then(|mut f| writeln!(f, "{},{}", FIELDS.join(","), LIMIT_FIELDS.join(",")))
+            {
                 Ok(()) => format!(
                     "✓  {} {}",
                     lang.pick("Template disimpan di", "Template saved to"),
@@ -205,7 +210,7 @@ fn empty(ui: &mut Ui, app: &mut App) {
     stockpile_table(ui, lang, &EXAMPLE, false);
 }
 
-fn labels(lang: Language) -> [&'static str; 7] {
+fn labels(lang: Language) -> [&'static str; 9] {
     [
         "ID",
         "Stockpile",
@@ -214,12 +219,14 @@ fn labels(lang: Language) -> [&'static str; 7] {
         "Al₂O₃ (%)",
         "R-SiO₂ (%)",
         "Fe₂O₃ (%)",
+        lang.pick("Ambil min. (t)", "Min. take (t)"),
+        lang.pick("Ambil maks. (t)", "Max. take (t)"),
     ]
 }
 
 pub struct Edit {
     row: usize,
-    fields: [String; 7],
+    fields: [String; 9],
     error: Option<String>,
 }
 
@@ -235,6 +242,8 @@ impl Edit {
                 p.al2o3_pct.to_string(),
                 p.rsio2_pct.to_string(),
                 p.fe2o3_pct.to_string(),
+                p.min_take_t.map(|v| v.to_string()).unwrap_or_default(),
+                p.max_take_t.map(|v| v.to_string()).unwrap_or_default(),
             ],
             error: None,
         }
@@ -266,6 +275,12 @@ impl Edit {
             al2o3_pct: number(4)?,
             rsio2_pct: number(5)?,
             fe2o3_pct: number(6)?,
+            min_take_t: (!self.fields[7].trim().is_empty())
+                .then(|| number(7))
+                .transpose()?,
+            max_take_t: (!self.fields[8].trim().is_empty())
+                .then(|| number(8))
+                .transpose()?,
         };
         blendrift::domain::validate(&piles).map_err(|e| lang.domain_error(&e))?;
         app.piles = piles;
@@ -303,12 +318,21 @@ fn editor(ui: &mut Ui, app: &mut App) {
                 .min_col_width(145.)
                 .spacing([14., 8.])
                 .show(ui, |ui| {
-                    for (label, field) in labels(lang).into_iter().zip(&mut edit.fields) {
+                    for (i, (label, field)) in
+                        labels(lang).into_iter().zip(&mut edit.fields).enumerate()
+                    {
+                        let hint = match i {
+                            7 => "0",
+                            8 => lang.pick("Seluruh stok", "All available stock"),
+                            _ => "",
+                        };
                         ui.label(label);
                         if ui
                             .add_sized(
                                 [249., 32.],
-                                TextEdit::singleline(field).margin(vec2(9., 7.)),
+                                TextEdit::singleline(field)
+                                    .hint_text(hint)
+                                    .margin(vec2(9., 7.)),
                             )
                             .changed()
                         {
@@ -389,7 +413,7 @@ fn stockpile_table(
                 table = table.column(Column::exact(54.));
             }
             let table = table.header(header_h, |mut row| {
-                for (i, title) in labels(lang).iter().enumerate() {
+                for (i, title) in labels(lang).iter().take(FIELDS.len()).enumerate() {
                     row.col(|ui| {
                         if i < 2 {
                             ui.label(bold(*title, 14.));
@@ -409,14 +433,34 @@ fn stockpile_table(
                 }
             });
             table.body(|body| {
-                body.rows(36., piles.len(), |mut row| {
+                let limited = piles.iter().any(|p| p.has_limits());
+                body.rows(if limited { 50. } else { 36. }, piles.len(), |mut row| {
                     let row_index = row.index();
                     let p = &piles[row_index];
                     row.col(|ui| {
                         ui.label(bold(&p.id, 14.)).on_hover_text(&p.id);
                     });
                     row.col(|ui| {
-                        ui.label(&p.nama).on_hover_text(&p.nama);
+                        if p.has_limits() {
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 2.;
+                                ui.add_space(8.);
+                                ui.add(Label::new(&p.nama).truncate())
+                                    .on_hover_text(&p.nama);
+                                let text = format!(
+                                    "{} {}–{} t",
+                                    lang.pick("Ambil", "Take"),
+                                    p.min_take(),
+                                    p.max_take()
+                                );
+                                ui.add(
+                                    Label::new(RichText::new(&text).size(13.).weak()).truncate(),
+                                )
+                                .on_hover_text(text);
+                            });
+                        } else {
+                            ui.label(&p.nama).on_hover_text(&p.nama);
+                        }
                     });
                     for value in [
                         p.tonase_basah_t,
@@ -630,6 +674,8 @@ mod tests {
             (4, "95"),
             (5, "1,2"),
             (6, "NaN"),
+            (7, "-1"),
+            (8, "1001"),
         ] {
             let old = std::mem::replace(&mut edit.fields[i], bad.into());
             assert!(edit.apply(&mut app).is_err());
@@ -637,7 +683,11 @@ mod tests {
             assert!(!app.dirty && !app.stale && app.piles[0].id == "A");
         }
         edit.fields[3] = "12.5".into();
+        edit.fields[7] = "500".into();
+        edit.fields[8] = "700".into();
         edit.apply(&mut app)?;
+        assert_eq!(app.piles[0].min_take_t, Some(500.));
+        assert_eq!(app.piles[0].max_take_t, Some(700.));
         assert!(app.reference.is_none());
         assert!(app.dirty && app.stale);
         app.load(Path::new("rusak.xls"));

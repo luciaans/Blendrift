@@ -11,7 +11,7 @@ pub(super) enum Goal {
 /// Maximum wet mass before trip rounding. Only the quality limits and margins are used.
 pub fn maximum(piles: &[Stockpile], limits: &Target) -> Result<BlendResult, Error> {
     validate(piles)?;
-    let stock = piles.iter().map(|p| p.tonase_basah_t).sum::<f64>();
+    let stock = piles.iter().map(Stockpile::max_take).sum::<f64>();
     if stock == 0. {
         return Err(Error::Invalid("Tidak ada stok tersedia"));
     }
@@ -23,7 +23,14 @@ pub fn maximum(piles: &[Stockpile], limits: &Target) -> Result<BlendResult, Erro
     if !(stock * 100.).is_finite() {
         return Err(Error::Invalid("Target tonase di luar rentang hitung"));
     }
-    let result = solve(piles, &target, Goal::Maximum)?;
+    let result = match solve(piles, &target, Goal::Maximum) {
+        Err(Error::Solver(ResolutionError::Infeasible)) => {
+            return Err(Error::Invalid(
+                "Batas pengambilan dan mutu tidak dapat dipenuhi bersamaan",
+            ));
+        }
+        result => result?,
+    };
     if !diagnose::gaps(&target, result.quality).is_empty() {
         return Err(Error::Invalid("Hasil solver melewati toleransi mutu"));
     }
@@ -33,7 +40,11 @@ pub fn maximum(piles: &[Stockpile], limits: &Target) -> Result<BlendResult, Erro
 pub fn optimize(piles: &[Stockpile], target: &Target) -> Result<BlendResult, Error> {
     validate(piles)?;
     target.validate()?;
-    let stock: f64 = piles.iter().map(|p| p.tonase_basah_t).sum();
+    let stock: f64 = piles.iter().map(Stockpile::max_take).sum();
+    let minimum: f64 = piles.iter().map(Stockpile::min_take).sum();
+    if minimum - target.wet_t > EPS * target.wet_t.min(1.) {
+        return Err(Error::Invalid("Target di bawah jumlah minimum pengambilan"));
+    }
     if stock == 0. || target.wet_t - stock > EPS {
         return Err(Error::Shortage(target.wet_t - stock));
     }
@@ -43,7 +54,7 @@ pub fn optimize(piles: &[Stockpile], target: &Target) -> Result<BlendResult, Err
     }
     // Selisih dalam toleransi tidak boleh memaksa solver mengambil lebih dari stok.
     let feasible_target = Target {
-        wet_t: target.wet_t.min(stock),
+        wet_t: target.wet_t.min(stock).max(minimum),
         ..*target
     };
     match solve(piles, &feasible_target, Goal::Fixed) {
@@ -69,7 +80,9 @@ pub(super) fn solve(
     let demand = target.wet_t / unit;
     let x: Vec<_> = piles
         .iter()
-        .map(|p| vars.add(variable().bounds(0.0..=p.tonase_basah_t.min(target.wet_t) / unit)))
+        .map(|p| {
+            vars.add(variable().bounds(p.min_take() / unit..=p.max_take().min(target.wet_t) / unit))
+        })
         .collect();
     let total = x.iter().copied().sum::<Expression>();
     let mut constraints = Vec::new();
@@ -100,10 +113,10 @@ pub(super) fn solve(
     let mut amounts = Vec::with_capacity(x.len());
     for (v, p) in x.into_iter().zip(piles) {
         let amount = solution.value(v) * unit;
-        if !(-EPS..=p.tonase_basah_t + EPS).contains(&amount) {
+        if !(p.min_take() - EPS..=p.max_take() + EPS).contains(&amount) {
             return Err(Error::Invalid("Hasil solver melewati batas stok"));
         }
-        amounts.push(amount.clamp(0., p.tonase_basah_t));
+        amounts.push(amount.clamp(p.min_take(), p.max_take()));
     }
     if goal == Goal::Maximum && amounts.iter().all(|&x| x == 0.) {
         return Err(Error::Invalid(

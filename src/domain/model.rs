@@ -10,6 +10,10 @@ pub struct Stockpile {
     pub al2o3_pct: f64,
     pub rsio2_pct: f64,
     pub fe2o3_pct: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_take_t: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_take_t: Option<f64>,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -21,6 +25,22 @@ pub struct Quality {
 }
 
 impl Stockpile {
+    pub fn has_limits(&self) -> bool {
+        self.min_take_t.is_some() || self.max_take_t.is_some()
+    }
+
+    pub fn min_take(&self) -> f64 {
+        self.min_take_t.unwrap_or(0.)
+    }
+
+    pub fn max_take(&self) -> f64 {
+        self.max_take_t.unwrap_or(self.tonase_basah_t)
+    }
+
+    pub fn allows(&self, wet: f64) -> bool {
+        (self.min_take()..=self.max_take()).contains(&wet)
+    }
+
     pub fn quality(&self) -> Quality {
         Quality {
             al: self.al2o3_pct,

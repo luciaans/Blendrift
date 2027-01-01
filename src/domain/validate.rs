@@ -19,6 +19,14 @@ pub fn validate(piles: &[Stockpile]) -> Result<(), Error> {
                 "harus angka hingga dan tidak negatif",
             ));
         }
+        for (field, value) in [("min_take_t", p.min_take()), ("max_take_t", p.max_take())] {
+            if !(0.0..=p.tonase_basah_t).contains(&value) {
+                return Err(invalid(field, "harus antara nol dan stok basah"));
+            }
+        }
+        if p.min_take() > p.max_take() {
+            return Err(invalid("min_take_t", "minimum melebihi maksimum"));
+        }
         total += p.tonase_basah_t;
         if !total.is_finite() {
             return Err(invalid(

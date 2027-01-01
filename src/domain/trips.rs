@@ -6,6 +6,7 @@ use good_lp::{
 
 const NO_PLAN: &str = "Tidak ada kombinasi rit utuh yang memenuhi stok dan batas mutu";
 const TIMEOUT: &str = "Batas waktu optimasi rit tercapai";
+const LIMITS: &str = "Batas pengambilan tidak dapat dipenuhi dengan rit utuh";
 
 fn full_loads(stock: f64, capacity: f64) -> f64 {
     let n = (stock / capacity).floor();
@@ -15,6 +16,21 @@ fn full_loads(stock: f64, capacity: f64) -> f64 {
     } else {
         n
     }
+}
+
+fn trip_bounds(p: &Stockpile, capacity: f64, n: u64) -> Result<(u64, u64), Error> {
+    let min = p.min_take();
+    let floor = (min / capacity).floor();
+    let low = if min > 0. && (floor == 0. || floor * capacity + min * f64::EPSILON < min) {
+        floor + 1.
+    } else {
+        floor
+    };
+    let high = full_loads(p.max_take(), capacity).min(n as f64);
+    if low > high {
+        return Err(Error::Invalid(LIMITS));
+    }
+    Ok((low as u64, high as u64))
 }
 
 /// In maximum mode target.wet_t is the continuous upper bound.
@@ -37,17 +53,11 @@ pub fn integer_trips(
         return Err(Error::Invalid(NO_PLAN));
     }
     let mut vars = variables!();
-    let x: Vec<_> = piles
-        .iter()
-        .map(|p| {
-            vars.add(
-                variable()
-                    .integer()
-                    .min(0.)
-                    .max(full_loads(p.tonase_basah_t, capacity).min(n)),
-            )
-        })
-        .collect();
+    let mut x = Vec::with_capacity(piles.len());
+    for p in piles {
+        let (low, high) = trip_bounds(p, capacity, n as u64)?;
+        x.push(vars.add(variable().integer().min(low as f64).max(high as f64)));
+    }
     let total = x.iter().copied().sum::<Expression>();
     let mut constraints = Vec::new();
     let mut objective = if maximum {
@@ -96,6 +106,7 @@ pub fn restore_integer_trips(
     maximum: bool,
     counts: Vec<u64>,
 ) -> Result<TripPlan, Error> {
+    super::validate(piles)?;
     target.validate()?;
     let n = trip_count(target.wet_t, capacity)?;
     let total = counts
@@ -106,10 +117,6 @@ pub fn restore_integer_trips(
         || counts.len() != piles.len()
         || (!maximum && total != n)
         || (maximum && (total > n || total as f64 * capacity > target.wet_t + EPS))
-        || piles
-            .iter()
-            .zip(&counts)
-            .any(|(p, &c)| c as f64 > full_loads(p.tonase_basah_t, capacity))
     {
         return Err(Error::Invalid(NO_PLAN));
     }
@@ -146,28 +153,39 @@ pub fn trips(
 ) -> Result<TripPlan, Error> {
     target.validate()?;
     let input = blend(piles, amounts)?;
+    if piles.iter().zip(amounts).any(|(p, &x)| !p.allows(x)) {
+        return Err(Error::Invalid("Alokasi di luar batas pengambilan"));
+    }
     if (input.wet_t - target.wet_t).abs() > EPS {
         return Err(Error::Invalid("Tonase alokasi berbeda dari target"));
     }
     let n = trip_count(target.wet_t, capacity)?;
     let mut remaining = n;
-    let mut counts = Vec::new();
+    let mut counts = Vec::with_capacity(piles.len());
+    let mut upper = Vec::with_capacity(piles.len());
+    // Reserve mandatory loads before distributing the remaining quota.
+    for p in piles {
+        let (low, high) = trip_bounds(p, capacity, n)?;
+        remaining = remaining.checked_sub(low).ok_or(Error::Invalid(LIMITS))?;
+        counts.push(low);
+        upper.push(high);
+    }
     let mut order = Vec::new();
-    for (i, (&x, p)) in amounts.iter().zip(piles).enumerate() {
+    for (i, &x) in amounts.iter().enumerate() {
         let quota = x / input.wet_t * n as f64;
-        let count = (quota.floor() as u64)
-            .min((p.tonase_basah_t / capacity).floor() as u64)
+        let extra = (quota.floor() as u64)
+            .min(upper[i])
+            .saturating_sub(counts[i])
             .min(remaining);
-        counts.push(count);
-        remaining -= count;
-        order.push((i, quota - count as f64));
+        counts[i] += extra;
+        remaining -= extra;
+        order.push((i, quota - counts[i] as f64));
     }
     order.sort_by(|a, b| b.1.total_cmp(&a.1));
     while remaining > 0 {
         let before = remaining;
         for &(i, _) in &order {
-            let load = (counts[i] + 1) as f64 * capacity;
-            if load <= piles[i].tonase_basah_t + load * f64::EPSILON {
+            if counts[i] < upper[i] {
                 counts[i] += 1;
                 remaining -= 1;
                 if remaining == 0 {
@@ -190,11 +208,15 @@ fn plan_from_counts(
     optimized: bool,
 ) -> Result<TripPlan, Error> {
     // Hindari kelebihan stok semu akibat perkalian desimal, misalnya 3 × 0,1.
-    let loads: Vec<_> = counts
-        .iter()
-        .zip(piles)
-        .map(|(&c, p)| (c as f64 * capacity).min(p.tonase_basah_t))
-        .collect();
+    let mut loads = Vec::with_capacity(piles.len());
+    for (&count, p) in counts.iter().zip(piles) {
+        let wet = count as f64 * capacity;
+        let tol = wet * f64::EPSILON;
+        if !wet.is_finite() || wet + tol < p.min_take() || wet > p.max_take() + tol {
+            return Err(Error::Invalid(LIMITS));
+        }
+        loads.push(wet.clamp(p.min_take(), p.max_take()));
+    }
     let result = blend(piles, &loads)?;
     Ok(TripPlan {
         optimized,

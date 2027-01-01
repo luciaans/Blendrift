@@ -99,6 +99,14 @@ Enter 12.5% as `12.5`. Use a decimal point and omit the percent sign. In Excel, 
 
 Confirm that the laboratory reports reactive silica and that its moisture and oxide measurements use the bases above. The calculation depends on these assumptions.
 
+### Set stockpile allocation limits
+
+In the development build, select **Edit** on a stockpile or add the optional columns `min_take_t` and `max_take_t` to your CSV or workbook. Both values are wet tonnes per blend. A blank minimum means zero. A blank maximum allows all available stock. A positive minimum is mandatory, even if the optimizer would otherwise skip that stockpile. Set the maximum to zero to exclude a stockpile.
+
+Try [limits.csv](samples/limits.csv) with the first example's targets. Stockpile A must supply 500 to 700 t and B can supply up to 600 t. The continuous blend takes 500 t from each. With 30 t trucks, A must supply at least 17 and at most 23 trips. If no whole number of loads fits the limits, Blendrift reports the conflict.
+
+The stock overview still reports physical inventory. Projects with allocation limits use format version 2 so older builds cannot silently drop the limits. Use the development build when importing a spreadsheet with these optional columns.
+
 ## Compare two scenarios
 
 Open [samples/Sandai.blendrift](samples/Sandai.blendrift) with **Open project**. On **Target**, calculate the blend with the saved inputs. Select **Compare** to keep this result as scenario A. For scenario B, enter `0.05` in the margin fields for alumina, reactive silica and moisture. Select **Compare A and B**.

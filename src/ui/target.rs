@@ -118,6 +118,17 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let mut changed = false;
     card(ui).show(ui, |ui| {
         ui.set_width(ui.available_width());
+        if app.piles.iter().any(|p| p.has_limits()) {
+            let min: f64 = app.piles.iter().map(|p| p.min_take()).sum();
+            let max: f64 = app.piles.iter().map(|p| p.max_take()).sum();
+            ui.label(bold(
+                format!(
+                    "{}   {min:.2} – {max:.2} t",
+                    lang.pick("Batas pengambilan total", "Total allocation limits")
+                ),
+                15.,
+            ));
+        }
         ui.horizontal(|ui| {
             changed |= ui
                 .selectable_value(

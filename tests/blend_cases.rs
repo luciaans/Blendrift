@@ -138,6 +138,42 @@ fn rit_utuh_sandai_sesuai_enumerasi() -> TestResult {
 }
 
 #[test]
+fn batas_ambil_tonase_dan_rit() -> TestResult {
+    let p = blendrift::io::import("samples/limits.csv")?;
+    let t = target();
+    let b = optimize(&p, &t)?;
+    assert_eq!(b.amounts, [500., 500.]);
+    assert_eq!(maximum(&p, &t)?.amounts, [700., 600.]);
+    assert_eq!(trips(&p, &t, &b.amounts, 30.)?.counts, [17, 16]);
+    assert_eq!(integer_trips(&p, &t, 30., false)?.counts, [17, 16]);
+    let max = Target { wet_t: 1300., ..t };
+    assert_eq!(integer_trips(&p, &max, 30., true)?.counts, [23, 20]);
+    assert!(optimize(&p, &Target { wet_t: 499., ..t }).is_err());
+    assert!(matches!(optimize(&p, &Target{wet_t:1400.,..t}),Err(Error::Shortage(d)) if d==100.));
+    assert!(restore_integer_trips(&p, &t, 30., false, vec![16, 17]).is_err());
+    assert!(restore_integer_trips(&p, &t, 30., false, vec![24, 9]).is_err());
+    Ok(())
+}
+
+#[test]
+fn batas_ambil_terkunci_dan_stok_dikecualikan() -> TestResult {
+    let mut p = data()?;
+    let t = target();
+    p[0].min_take_t = Some(500.);
+    p[0].max_take_t = Some(500.);
+    let b = optimize(&p, &t)?;
+    assert_eq!(b.amounts, [500., 500.]);
+    assert!(integer_trips(&p, &t, 30., false).is_err());
+    assert!(trips(&p, &t, &b.amounts, 30.).is_err());
+    p[1].max_take_t = Some(0.);
+    assert_eq!(maximum(&p, &t)?.amounts, [500., 0.]);
+    p[0].min_take_t = Some(0.);
+    p[0].max_take_t = Some(0.);
+    assert!(maximum(&p, &t).is_err());
+    Ok(())
+}
+
+#[test]
 fn ambil_semua() -> TestResult {
     let r = blend(&data()?, &[1000., 1000.])?;
     displayed(r.quality.al, 47.18);

@@ -49,6 +49,26 @@ fn csv_kolom_acak_dan_input_utuh() -> TestResult {
 }
 
 #[test]
+fn csv_batas_ambil_opsional() -> TestResult {
+    for (min, max, field) in [
+        ("-1", "", "min_take_t"),
+        ("1", "0", "min_take_t"),
+        ("", "11", "max_take_t"),
+        ("", "NaN", "max_take_t"),
+        ("abc", "", "min_take_t"),
+    ] {
+        let input = format!("{HEADER},min_take_t,max_take_t\nA,A,10,10,50,4,10,{min},{max}");
+        Fixture::new("csv", input.as_bytes())?.check_error(2, field);
+    }
+    let input = format!("{HEADER},max_take_t\nA,A,10,10,50,4,10,0");
+    let file = Fixture::new("csv", input.as_bytes())?;
+    let p = import(&file.0)?;
+    assert_eq!(p[0].min_take_t, None);
+    assert_eq!(p[0].max_take_t, Some(0.));
+    Ok(())
+}
+
+#[test]
 fn csv_total_stok_melampaui_rentang() -> TestResult {
     let input = format!("{HEADER}\nA,A,1e308,10,50,4,10\nB,B,1e308,20,44,7,12");
     Fixture::new("csv", input.as_bytes())?.check_error(3, "tonase_basah_t");

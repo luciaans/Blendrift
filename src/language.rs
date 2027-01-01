@@ -71,6 +71,19 @@ fn english(reason: &str) -> &str {
         "harus unik dan tidak kosong" => "must be unique and nonempty",
         "harus angka hingga dan tidak negatif" => "must be a finite nonnegative number",
         "total stok di luar rentang hitung" => "total stock is out of range",
+        "harus antara nol dan stok basah" => "must be between zero and available wet stock",
+        "minimum melebihi maksimum" => "minimum exceeds maximum",
+        "Target di bawah jumlah minimum pengambilan" => {
+            "Target is below the sum of minimum allocations"
+        }
+        "Batas pengambilan dan mutu tidak dapat dipenuhi bersamaan" => {
+            "Allocation and quality limits cannot be met together"
+        }
+        "Alokasi di luar batas pengambilan" => "Allocation outside the stockpile limits",
+        "Batas pengambilan tidak dapat dipenuhi dengan rit utuh" => {
+            "Whole trips cannot meet the stockpile limits"
+        }
+        "kolom opsional berulang" => "duplicate optional column",
         "harus 0 hingga kurang dari 100" => "must be at least 0 and less than 100",
         "harus 0–100" => "must be between 0 and 100",
         "jumlah melebihi 100" => "sum exceeds 100",

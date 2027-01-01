@@ -164,7 +164,12 @@ impl App {
         }
         domain::validate(&self.piles).map_err(|e| self.lang.domain_error(&e))?;
         let bytes = serde_json::to_vec_pretty(&Project {
-            version: 1,
+            // Older builds must not silently ignore mandatory take limits.
+            version: if self.piles.iter().any(Stockpile::has_limits) {
+                2
+            } else {
+                1
+            },
             piles: self.piles.clone(),
             form: self.form.clone(),
         })
@@ -213,7 +218,9 @@ impl App {
                 "Invalid or damaged project file.",
             )
         })?;
-        if project.version != 1 || project.piles.is_empty() {
+        let supported = project.version == 1
+            || (project.version == 2 && project.piles.iter().any(Stockpile::has_limits));
+        if !supported || project.piles.is_empty() {
             return Err(self
                 .lang
                 .pick(
@@ -397,6 +404,22 @@ mod tests {
             std::fs::remove_file(file?.path())?;
         }
         std::fs::remove_dir(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn proyek_dengan_batas_ambil() -> Result<(), Box<dyn std::error::Error>> {
+        let path =
+            std::env::temp_dir().join(format!("blendrift-limits-{}.blendrift", std::process::id()));
+        let mut app = example();
+        app.load(Path::new("samples/limits.csv"));
+        app.save_project(&path)?;
+        app.open_project(&path)?;
+        std::fs::remove_file(path)?;
+        assert_eq!(app.piles[0].min_take(), 500.);
+        assert_eq!(app.piles[1].max_take(), 600.);
+        app.calculate();
+        assert!(app.output.is_some_and(|o| o.blend.amounts == [500., 500.]));
         Ok(())
     }
 

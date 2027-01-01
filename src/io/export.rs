@@ -1,4 +1,4 @@
-use super::FIELDS;
+use super::{FIELDS, LIMIT_FIELDS};
 use crate::Language;
 use crate::domain::{self, BlendResult, Output, Parameter, Stockpile};
 use rust_xlsxwriter::{
@@ -113,10 +113,13 @@ pub fn export_in(
         return Err(ExportError::Extension);
     }
     let plan = out.trips.as_ref().and_then(|result| result.as_ref().ok());
+    let valid = |b: &BlendResult| {
+        b.amounts.len() == piles.len() && piles.iter().zip(&b.amounts).all(|(p, &x)| p.allows(x))
+    };
     if piles.is_empty()
-        || out.blend.amounts.len() != piles.len()
-        || plan
-            .is_some_and(|p| p.counts.len() != piles.len() || p.blend.amounts.len() != piles.len())
+        || domain::validate(piles).is_err()
+        || !valid(&out.blend)
+        || plan.is_some_and(|p| p.counts.len() != piles.len() || !valid(&p.blend))
     {
         return Err(ExportError::Mismatch);
     }
@@ -127,7 +130,12 @@ pub fn export_in(
         .set_column_range_width(0, 6, 20)?
         .set_column_width(1, 32)?
         .set_column_width(2, 23)?;
-    table(data, &FIELDS)?;
+    let mut headers = FIELDS.to_vec();
+    if piles.iter().any(|p| p.has_limits()) {
+        headers.extend(LIMIT_FIELDS);
+        data.set_column_range_width(7, 8, 18)?;
+    }
+    table(data, &headers)?;
     for (row, p) in (1..).zip(piles) {
         let text = band(row);
         data.write_string_with_format(row, 0, &p.id, &text)?
@@ -144,8 +152,13 @@ pub fn export_in(
             ],
             &numeric(&text),
         )?;
+        for (col, limit) in [(7, p.min_take_t), (8, p.max_take_t)] {
+            if let Some(value) = limit {
+                data.write_number_with_format(row, col, value, &numeric(&text))?;
+            }
+        }
     }
-    data.autofilter(0, 0, piles.len() as u32, 6)?;
+    data.autofilter(0, 0, piles.len() as u32, headers.len() as u16 - 1)?;
 
     summary(lang, book.add_worksheet(), piles, out)?;
     allocation(lang, book.add_worksheet(), piles, &out.blend, None, out)?;

@@ -81,6 +81,9 @@ impl Entry {
         let (mut target, capacity) = r.form.parse(Language::Id).ok()?;
         // Reuse the saved allocation. Another optimal solution may have different amounts.
         let blend = domain::blend(&r.piles, &r.amounts).ok()?;
+        if r.piles.iter().zip(&r.amounts).any(|(p, &x)| !p.allows(x)) {
+            return None;
+        }
         if r.form.maximum {
             target.wet_t = blend.wet_t;
         }
