@@ -300,14 +300,17 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
             Err(e) => format!("⚠  {e}"),
         });
     }
-    ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
+    ui.with_layout(Layout::bottom_up(Align::Center), |ui| {
+        ui.add_space(8.);
         ui.label(
-            RichText::new(concat!("   Blendrift    v", env!("CARGO_PKG_VERSION")))
-                .small()
-                .color(Color32::LIGHT_GRAY),
+            RichText::new(concat!("Blendrift  v", env!("CARGO_PKG_VERSION")))
+                .size(11.)
+                .color(Color32::from_rgb(160, 181, 181)),
         );
-        ui.add_space(9.);
-        ui.horizontal(|ui| preferences(ui, app));
+        preferences(ui, app);
+        ui.add_space(7.);
+        ui.visuals_mut().widgets.noninteractive.bg_stroke.color = Color32::from_white_alpha(32);
+        ui.separator();
     });
 }
 
@@ -340,8 +343,9 @@ fn flag(ui: &Ui, center: Pos2, language: Language, muted: bool) {
 fn preferences(ui: &mut Ui, app: &mut App) {
     let fill = Color32::from_rgb(39, 57, 59);
     let edge = Stroke::new(1., Color32::from_white_alpha(45));
-    let (track, _) = ui.allocate_exact_size(vec2(88., 40.), Sense::hover());
-    ui.painter().rect(track, 20, fill, edge, StrokeKind::Inside);
+    let (row, _) = ui.allocate_exact_size(vec2(138., 36.), Sense::hover());
+    let track = row.with_max_x(row.right() - row.height() - 10.);
+    ui.painter().rect(track, 10, fill, edge, StrokeKind::Inside);
     for (choice, label, rect) in [
         (
             Language::Id,
@@ -360,7 +364,7 @@ fn preferences(ui: &mut Ui, app: &mut App) {
         if active || highlight {
             ui.painter().rect(
                 rect.shrink(3.),
-                17,
+                7,
                 if active {
                     PALE
                 } else {
@@ -386,22 +390,23 @@ fn preferences(ui: &mut Ui, app: &mut App) {
     } else {
         ("\u{e708}", app.lang.pick("Tema gelap", "Dark mode"))
     };
-    let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.), Sense::hover());
+    let rect = row.with_min_x(row.right() - row.height());
     let response = ui
         .interact(rect, Id::unique("theme"), Sense::click())
         .on_hover_cursor(CursorIcon::PointingHand)
         .on_hover_text(hint);
     response.widget_info(|| WidgetInfo::labeled(Role::Button, true, hint));
     let highlight = response.hovered() || response.has_focus();
-    ui.painter().circle(
-        rect.center(),
-        19.5,
+    ui.painter().rect(
+        rect,
+        10,
         fill,
         if highlight {
             Stroke::new(1., PEACH)
         } else {
             edge
         },
+        StrokeKind::Inside,
     );
     ui.painter().text(
         rect.center(),
