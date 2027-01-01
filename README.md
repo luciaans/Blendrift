@@ -14,9 +14,13 @@ and export the loading plan to Excel.
 [![Rust and egui](https://img.shields.io/badge/Rust-egui-162729?style=for-the-badge&logo=rust&logoColor=FFB374)](Cargo.toml)
 [![MIT License](https://img.shields.io/badge/License-MIT-162729?style=for-the-badge)](LICENSE)
 
-[Build on Windows](#build-on-windows) · [Run the example](#plan-your-first-blend) · [Prepare lab data](#prepare-lab-data) · [Compare scenarios](#compare-two-scenarios) · [Calculation method](#calculation-method)
+**[Download for Windows x64](https://github.com/luciaans/Blendrift/releases/download/v0.1.0/Blendrift-v0.1.0-Windows-x64.zip)** · [Release notes and SHA-256](https://github.com/luciaans/Blendrift/releases/tag/v0.1.0)
+
+[Run the example](#plan-your-first-blend) · [Prepare lab data](#prepare-lab-data) · [Compare scenarios](#compare-two-scenarios) · [Calculation method](#calculation-method) · [Build from source](#build-on-windows)
 
 </div>
+
+Extract the ZIP and open `blendrift.exe`. The portable version runs without installation. Select the UK flag in the sidebar for English. The archive includes a bilingual guide and sample data.
 
 ## From stockpiles to truckloads
 
