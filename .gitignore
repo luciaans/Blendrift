@@ -1,9 +1,7 @@
 /target
 /dist
 
-
-# Added by cargo
-#
-# already existing elements were commented out
-
-#/target
+# Local projects and reports
+*.blendrift
+!/contoh/Sandai.blendrift
+*.xlsx

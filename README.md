@@ -1,0 +1,124 @@
+<img src="assets/blendrift.png" alt="" width="72" align="right">
+
+# Blendrift
+
+Blendrift is a Windows desktop application for planning bauxite blends from stockpile assays. It calculates how many wet tonnes to take from each stockpile, converts those amounts into full truckloads, and checks the resulting grades against your limits.
+
+A blend can meet every quality limit and still fall short of the requested tonnage. In the example below, 33 truckloads meet the grade requirements but deliver 990 of the requested 1,000 tonnes. Blendrift shows both results so the planner can review the difference before dispatch.
+
+![Blendrift loading plan showing 16 trips from Stockpile A, 17 from B and a 10 tonne shortfall](docs/screenshots/loading-plan.png)
+
+[Build on Windows](#build-on-windows) · [Run the example](#plan-your-first-blend) · [Prepare lab data](#prepare-lab-data) · [Compare scenarios](#compare-two-scenarios) · [Calculation method](#calculation-method)
+
+## Build on Windows
+
+The source build targets 64-bit Windows 10 and 11. Install [Rust with rustup](https://rustup.rs/) and [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/). In the Visual Studio installer, select **Desktop development with C++** and a Windows SDK. The build uses the SDK resource compiler, `rc.exe`, to embed the application icon.
+
+Open PowerShell and run the following commands.
+
+```powershell
+git clone https://github.com/luciaans/Blendrift.git
+cd Blendrift
+cargo build --release --locked
+.\target\release\blendrift.exe
+```
+
+Cargo downloads dependencies on the first build. Once built, Blendrift runs offline. The interface starts in Indonesian. Select the UK flag at the bottom of the sidebar for English. The adjacent button switches between light and dark themes.
+
+## Plan your first blend
+
+1. Open **Data**, select **Import file**, and choose [contoh/stockpile.csv](contoh/stockpile.csv). Check that both stockpiles appear and that the total wet stock is 2,000 t.
+2. Select **Set target**. Enter `1000` for wet tonnage, `30` for truck capacity, `47` for minimum Al₂O₃ and `6` for maximum R-SiO₂. Leave the remaining limits and margins blank.
+3. Select **Calculate blend**. On the **Results** page, switch between **Optimization** and **Loading plan** to see how full trips affect the blend.
+4. Check the tonnage difference and each grade. Select **Export Excel** to save the report under a new filename.
+
+| Measure | Optimization | Loading plan |
+| :--- | ---: | ---: |
+| Stockpile A | 470.59 t | 480.00 t (16 trips) |
+| Stockpile B | 529.41 t | 510.00 t (17 trips) |
+| Total wet mass | 1,000.00 t | 990.00 t |
+| Total dry mass | 847.06 t | 840.00 t |
+| Al₂O₃ | 47.00% | 47.09% |
+| R-SiO₂ | 5.50% | 5.46% |
+| Fe₂O₃ | 11.00% | 10.97% |
+| Moisture | 15.29% | 15.15% |
+
+Truck capacity is optional. Leave it blank to calculate a continuous blend only. If you edit stock or targets after a calculation, run the calculation again before exporting.
+
+## Prepare lab data
+
+Select **Get template** on the Data page or copy the sample below. Use a comma-separated UTF-8 CSV file or the first worksheet of an Excel `.xlsx` workbook. Keep the seven header names exactly as shown, even when using the English interface. The columns may appear in any order.
+
+```csv
+id,nama,tonase_basah_t,kadar_air_pct,al2o3_pct,rsio2_pct,fe2o3_pct
+A,Stockpile A,1000,10,50,4,10
+B,Stockpile B,1000,20,44,7,12
+```
+
+| Column | Meaning | Input |
+| :--- | :--- | :--- |
+| `id` | Stockpile identifier | Unique, nonempty text |
+| `nama` | Display name | Text |
+| `tonase_basah_t` | Available wet mass | Tonnes, zero or greater |
+| `kadar_air_pct` | Moisture by wet mass | At least 0 and below 100 |
+| `al2o3_pct` | Alumina by dry mass | 0 to 100 |
+| `rsio2_pct` | Reactive silica by dry mass | 0 to 100 |
+| `fe2o3_pct` | Iron oxide by dry mass | 0 to 100 |
+
+Enter 12.5% as `12.5`. Use a decimal point and omit the percent sign. In Excel, use ordinary numeric cells. A percentage-formatted cell may store 12.5% as 0.125. The three oxide grades must sum to 100% or less.
+
+Confirm that the laboratory reports reactive silica and that its moisture and oxide measurements use the bases above. The calculation depends on these assumptions.
+
+## Compare two scenarios
+
+Open [contoh/Sandai.blendrift](contoh/Sandai.blendrift) with **Open project**. On **Target**, calculate the blend with the saved inputs. Select **Compare** to keep this result as scenario A. For scenario B, enter `0.05` in the margin fields for alumina, reactive silica and moisture. Select **Compare A and B**.
+
+Both scenarios allocate 70 trips. Scenario A reaches 15.001429% moisture, which exceeds the 15% limit even though both values would display as 15.00% at two decimal places. Scenario B shifts 14 trips to ROM 40 and brings moisture down to 14.946714%.
+
+![Sandai comparison showing a moisture failure in scenario A and a passing result in scenario B](docs/screenshots/comparison.png)
+
+The change column shows B minus A. When both scenarios have truck allocations, the comparison uses rounded loads. Otherwise it uses the continuous results for both. Choose **Restore A** or **Keep B** to export one result. Editing stock clears the comparison reference.
+
+This example uses [published Sandai data and documented assumptions](contoh/sandai.md). It illustrates the effect of rounding. The margin is specific to this example.
+
+## Calculation method
+
+Blendrift uses linear programming through `good_lp` and `microlp`. It fixes the requested wet mass, caps each allocation at available stock and applies the effective grade limits. Among feasible blends, it minimizes excess alumina above the required minimum on a dry mass basis. Several allocations can share the same optimum.
+
+For each stockpile, dry tonnes equal wet tonnes multiplied by `(1 − moisture / 100)`. The blend's oxide grades are weighted by dry tonnes. Moisture is weighted by wet tonnes.
+
+Margins are measured in percentage points. A margin of 0.5 raises a minimum alumina limit of 47% to 47.5%. The same margin lowers a maximum reactive silica limit of 6% to 5.5%. Limits are inclusive. Quality checks use unrounded grades with a tolerance of 0.000001 percentage points.
+
+For a loading plan, Blendrift rounds the requested wet tonnage divided by truck capacity to the nearest whole trip. It distributes trips by the largest remainders of the stockpile quotas, subject to stock availability. It then recalculates the grades from the allocated loads. A failed quality check excludes the loading plan sheet from the Excel report.
+
+If stock is insufficient, Blendrift reports the missing tonnage. If the grade constraints conflict, it shows one possible compromise and the remaining gaps. Review the assays and limits before adjusting a target.
+
+## Projects, history and reports
+
+| Action | What it saves |
+| :--- | :--- |
+| **Save project** | A `.blendrift` file with the stockpile data and current target inputs. Reopen it and calculate again to generate results. |
+| **History** | A local record of each successful optimization, including the source filename, stockpile data, target, allocation and available trip counts. Open **Details** to inspect a result without changing the active project. |
+| **Export Excel** | A workbook with the source data, summary, optimization and a loading plan when available and within quality limits. The report uses the selected interface language. |
+
+History timestamps use UTC. Records persist as unencrypted JSON under `%LOCALAPPDATA%\Blendrift\history`. Anyone with access to that folder can read the saved lab data. The language preference is stored separately in `%LOCALAPPDATA%\Blendrift\language.txt`.
+
+Blendrift leaves the imported file unchanged. Remaining stock in a report is a projection for that calculation. Confirm actual stock, truck payloads and shipment tolerances before using a plan in the field.
+
+## Development
+
+The Rust calculation engine lives in [src/domain](src/domain). [src/io](src/io) handles laboratory imports and Excel reports. The [egui interface](src/ui) uses [application state](src/app.rs) and [local history](src/history.rs).
+
+Run the same checks used for the example calculations from the repository root.
+
+```powershell
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+The [integration tests](tests) cover mass balance, quality limits, infeasible targets, trip rounding, file validation and workbook output. The application tests also cover project files, history and scenario comparison.
+
+## License
+
+Blendrift is released under the [MIT License](LICENSE). The Sandai example cites its [original publication](https://jurnal.untan.ac.id/index.php/JMHMS/article/download/57169/75676594676#page=3). Third-party dependencies retain their respective licenses.
