@@ -1,7 +1,7 @@
 use super::*;
 use blendrift::domain::{Quality, Target};
 
-#[derive(Default)]
+#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Form {
     pub wet: String,
     pub limits: [String; 4],
@@ -118,6 +118,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     });
     if changed {
         app.invalidate();
+        app.dirty = true;
     }
     if let Some(message) = &app.error {
         ui.label(format!("⚠  {message}"));

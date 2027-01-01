@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use thiserror::Error;
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
 pub struct Stockpile {
     pub id: String,
     pub nama: String,

@@ -28,6 +28,7 @@ fn actions(ui: &mut Ui, app: &mut App) {
             && let Some(path) = FileDialog::new()
                 .add_filter("Stockpile", &["csv", "xlsx"])
                 .pick_file()
+            && app.confirm_discard()
         {
             app.load(&path);
         }
@@ -173,10 +174,128 @@ fn empty(ui: &mut Ui, app: &mut App) {
             .flatten()
             .collect()
     });
-    stockpile_table(ui, &EXAMPLE);
+    stockpile_table(ui, &EXAMPLE, false);
 }
 
-fn stockpile_table(ui: &mut Ui, piles: &[Stockpile]) {
+const LABELS: [&str; 7] = [
+    "ID",
+    "Stockpile",
+    "Tonase basah (t)",
+    "Kadar air (%)",
+    "Al₂O₃ (%)",
+    "R-SiO₂ (%)",
+    "Fe₂O₃ (%)",
+];
+
+pub struct Edit {
+    row: usize,
+    fields: [String; 7],
+    error: Option<String>,
+}
+
+impl Edit {
+    pub fn new(row: usize, p: &Stockpile) -> Self {
+        Self {
+            row,
+            fields: [
+                p.id.clone(),
+                p.nama.clone(),
+                p.tonase_basah_t.to_string(),
+                p.kadar_air_pct.to_string(),
+                p.al2o3_pct.to_string(),
+                p.rsio2_pct.to_string(),
+                p.fe2o3_pct.to_string(),
+            ],
+            error: None,
+        }
+    }
+
+    fn apply(&self, app: &mut App) -> Result<(), String> {
+        let mut piles = app.piles.clone();
+        let pile = piles
+            .get_mut(self.row)
+            .ok_or("Stockpile tidak ditemukan.")?;
+        let number = |i: usize| {
+            self.fields[i].trim().parse::<f64>().map_err(|_| {
+                format!(
+                    "{} harus berupa angka. Gunakan titik untuk desimal.",
+                    LABELS[i]
+                )
+            })
+        };
+        *pile = Stockpile {
+            id: self.fields[0].trim().into(),
+            nama: self.fields[1].clone(),
+            tonase_basah_t: number(2)?,
+            kadar_air_pct: number(3)?,
+            al2o3_pct: number(4)?,
+            rsio2_pct: number(5)?,
+            fe2o3_pct: number(6)?,
+        };
+        blendrift::domain::validate(&piles).map_err(|e| e.to_string())?;
+        app.piles = piles;
+        app.invalidate();
+        app.dirty = true;
+        app.notice = Some("✓  Data diperbarui. Simpan proyek untuk menyimpan perubahan.".into());
+        Ok(())
+    }
+}
+
+fn editor(ui: &mut Ui, app: &mut App) {
+    let Some(mut edit) = app.edit.take() else {
+        return;
+    };
+    let mut close = false;
+    let modal = Modal::new(Id::unique(("edit", edit.row)))
+        .frame(card(ui))
+        .show(ui.ctx(), |ui| {
+            ui.set_width(410.);
+            ui.label(bold("Edit stockpile", 21.));
+            ui.weak("Gunakan titik untuk desimal. File asal tetap utuh.");
+            ui.separator();
+            Grid::new("fields")
+                .min_col_width(145.)
+                .spacing([14., 8.])
+                .show(ui, |ui| {
+                    for (label, field) in LABELS.into_iter().zip(&mut edit.fields) {
+                        ui.label(label);
+                        if ui
+                            .add_sized(
+                                [249., 32.],
+                                TextEdit::singleline(field).margin(vec2(9., 7.)),
+                            )
+                            .changed()
+                        {
+                            edit.error = None;
+                        }
+                        ui.end_row();
+                    }
+                });
+            if let Some(e) = &edit.error {
+                ui.label(format!("⚠  {e}"));
+            }
+            ui.add_space(6.);
+            ui.horizontal(|ui| {
+                close = ui
+                    .add(Button::new("Batal").min_size(vec2(84., 40.)))
+                    .clicked();
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if primary(ui, "Terapkan").clicked() {
+                        match edit.apply(app) {
+                            Ok(()) => close = true,
+                            Err(e) => edit.error = Some(e),
+                        }
+                    }
+                });
+            });
+        });
+    if !close && !modal.should_close() {
+        app.edit = Some(edit);
+    }
+}
+
+fn stockpile_table(ui: &mut Ui, piles: &[Stockpile], editable: bool) -> Option<Edit> {
+    let mut edit = None;
     let bg = if ui.visuals().dark_mode {
         Color32::from_rgb(42, 65, 67)
     } else {
@@ -200,7 +319,7 @@ fn stockpile_table(ui: &mut Ui, piles: &[Stockpile]) {
                 bg,
             );
             ui.spacing_mut().item_spacing = vec2(10., 6.);
-            let width = (ui.available_width() - 60.) / 9.;
+            let width = (ui.available_width() - if editable { 124. } else { 60. }) / 9.;
             let (id_width, oxide_width) = if piles.iter().any(|p| p.id.chars().nth(6).is_some()) {
                 (1.92, 0.96)
             } else {
@@ -215,19 +334,11 @@ fn stockpile_table(ui: &mut Ui, piles: &[Stockpile]) {
             for factor in [1.56, 1.39, oxide_width, oxide_width, oxide_width] {
                 table = table.column(Column::exact(width * factor).clip(true));
             }
+            if editable {
+                table = table.column(Column::exact(54.));
+            }
             let table = table.header(header_h, |mut row| {
-                for (i, title) in [
-                    "ID",
-                    "Stockpile",
-                    "Tonase basah (t)",
-                    "Kadar air (%)",
-                    "Al₂O₃ (%)",
-                    "R-SiO₂ (%)",
-                    "Fe₂O₃ (%)",
-                ]
-                .iter()
-                .enumerate()
-                {
+                for (i, title) in LABELS.iter().enumerate() {
                     row.col(|ui| {
                         if i < 2 {
                             ui.label(bold(*title, 14.));
@@ -238,10 +349,18 @@ fn stockpile_table(ui: &mut Ui, piles: &[Stockpile]) {
                         }
                     });
                 }
+                if editable {
+                    row.col(|ui| {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            ui.label(bold("Edit", 14.));
+                        });
+                    });
+                }
             });
             table.body(|body| {
                 body.rows(36., piles.len(), |mut row| {
-                    let p = &piles[row.index()];
+                    let row_index = row.index();
+                    let p = &piles[row_index];
                     row.col(|ui| {
                         ui.label(bold(&p.id, 14.)).on_hover_text(&p.id);
                     });
@@ -262,9 +381,27 @@ fn stockpile_table(ui: &mut Ui, piles: &[Stockpile]) {
                             });
                         });
                     }
+                    if editable {
+                        row.col(|ui| {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui
+                                    .add(
+                                        Button::new("\u{e70f}")
+                                            .frame(false)
+                                            .min_size(vec2(32., 32.)),
+                                    )
+                                    .on_hover_text(format!("Edit {}", p.id))
+                                    .clicked()
+                                {
+                                    edit = Some(Edit::new(row_index, p));
+                                }
+                            });
+                        });
+                    }
                 });
             });
         });
+    edit
 }
 
 pub fn show(ui: &mut Ui, app: &mut App) {
@@ -284,7 +421,10 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 app.filename,
                 app.piles.len()
             ));
-            stockpile_table(ui, &app.piles);
+            if let Some(edit) = stockpile_table(ui, &app.piles, true) {
+                app.edit = Some(edit);
+            }
+            editor(ui, app);
         }
     }
     if let Some(msg) = &app.notice {
@@ -299,5 +439,42 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 }
             })
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn edit_validasi_dan_hitung_ulang() -> Result<(), String> {
+        let mut app = App::default();
+        app.load(Path::new("contoh/stockpile.csv"));
+        app.form.wet = "1000".into();
+        app.form.limits = ["47", "6", "", ""].map(String::from);
+        app.calculate();
+        let mut edit = Edit::new(0, &app.piles[0]);
+        for (i, bad) in [
+            (0, "B"),
+            (2, "-1"),
+            (3, "100"),
+            (4, "95"),
+            (5, "1,2"),
+            (6, "NaN"),
+        ] {
+            let old = std::mem::replace(&mut edit.fields[i], bad.into());
+            assert!(edit.apply(&mut app).is_err());
+            edit.fields[i] = old;
+            assert!(!app.dirty && !app.stale && app.piles[0].id == "A");
+        }
+        edit.fields[3] = "12.5".into();
+        edit.apply(&mut app)?;
+        assert!(app.dirty && app.stale);
+        app.load(Path::new("rusak.xls"));
+        assert_eq!(app.piles[0].kadar_air_pct, 12.5);
+        app.calculate();
+        assert!(app.output.is_some() && !app.stale);
+        Ok(())
     }
 }

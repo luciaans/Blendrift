@@ -6,6 +6,13 @@ use blendrift::{
 use eframe::egui;
 use std::path::Path;
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Project {
+    version: u32,
+    piles: Vec<Stockpile>,
+    form: Form,
+}
+
 #[derive(Default, PartialEq, Copy, Clone)]
 pub enum Page {
     #[default]
@@ -27,28 +34,105 @@ pub struct App {
     pub error: Option<String>,
     pub notice: Option<String>,
     pub export_notice: Option<String>,
+    pub project_notice: Option<String>,
+    pub dirty: bool,
+    pub edit: Option<ui::data::Edit>,
 }
 
 impl App {
     pub fn invalidate(&mut self) {
+        self.project_notice = None;
         self.stale = self.output.is_some();
         self.error = None;
         self.export_notice = None;
     }
 
     pub fn load(&mut self, path: &Path) {
-        self.invalidate();
-        self.notice = None;
-        self.filename = path
+        let filename = path
             .file_name()
             .map_or_else(String::new, |s| s.to_string_lossy().into_owned());
         match io::import(path) {
-            Ok(piles) => self.piles = piles,
+            Ok(piles) => {
+                self.invalidate();
+                self.notice = None;
+                self.filename = filename;
+                self.piles = piles;
+            }
             Err(e) => {
-                self.piles.clear();
-                self.notice = Some(format!("⚠  {} · {e}", self.filename));
+                if !self.dirty {
+                    self.invalidate();
+                    self.piles.clear();
+                }
+                self.notice = Some(format!("⚠  {filename} · {e}"));
             }
         }
+    }
+
+    pub fn confirm_discard(&self) -> bool {
+        !self.dirty
+            || rfd::MessageDialog::new()
+                .set_title("Perubahan belum disimpan")
+                .set_description("Lanjutkan dan buang perubahan yang belum disimpan?")
+                .set_buttons(rfd::MessageButtons::YesNo)
+                .show()
+                == rfd::MessageDialogResult::Yes
+    }
+
+    pub fn save_project(&mut self, path: &Path) -> Result<(), String> {
+        use std::io::Write;
+        if !path
+            .extension()
+            .is_some_and(|s| s.eq_ignore_ascii_case("blendrift"))
+        {
+            return Err("Gunakan ekstensi .blendrift".into());
+        }
+        if self.piles.is_empty() {
+            return Err("Impor data terlebih dahulu.".into());
+        }
+        domain::validate(&self.piles).map_err(|e| e.to_string())?;
+        let bytes = serde_json::to_vec_pretty(&Project {
+            version: 1,
+            piles: self.piles.clone(),
+            form: self.form.clone(),
+        })
+        .map_err(|e| e.to_string())?;
+        let mut file = std::fs::File::create_new(path).map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                "Nama proyek sudah dipakai. Pilih nama baru.".to_string()
+            } else {
+                format!("Gagal membuat proyek. {e}")
+            }
+        })?;
+        if let Err(e) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
+            drop(file);
+            let _ = std::fs::remove_file(path);
+            return Err(format!("Gagal menyimpan proyek. {e}"));
+        }
+        self.dirty = false;
+        self.notice = None;
+        Ok(())
+    }
+
+    pub fn open_project(&mut self, path: &Path) -> Result<(), String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("Gagal membaca proyek. {e}"))?;
+        let project: Project =
+            serde_json::from_slice(&bytes).map_err(|_| "Berkas proyek tidak valid atau rusak.")?;
+        if project.version != 1 || project.piles.is_empty() {
+            return Err("Versi proyek tidak didukung atau data kosong.".into());
+        }
+        domain::validate(&project.piles).map_err(|e| e.to_string())?;
+        *self = Self {
+            logo: self.logo.take(),
+            filename: path
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+            piles: project.piles,
+            form: project.form,
+            ..Default::default()
+        };
+        Ok(())
     }
 
     pub fn calculate(&mut self) {
@@ -79,6 +163,10 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if ui.input(|i| i.viewport().close_requested()) && !self.confirm_discard() {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        }
         ui::draw(ui, self);
     }
 }
@@ -94,6 +182,40 @@ mod tests {
         app.form.limits[0] = "47".into();
         app.form.limits[1] = "6".into();
         app
+    }
+
+    #[test]
+    fn proyek_putar_balik_dan_gagal_buka() -> Result<(), Box<dyn std::error::Error>> {
+        let path = std::env::temp_dir().join(format!("blendrift-{}.blendrift", std::process::id()));
+        let mut app = example();
+        app.form.margins[0] = "0.5".into();
+        app.form.truck = "30".into();
+        app.piles[0].nama = "Uji • A".into();
+        app.dirty = true;
+        app.save_project(&path)?;
+        assert!(!app.dirty);
+        app.form.wet.clear();
+        assert!(app.save_project(&path).is_err());
+        app.open_project(&path)?;
+        assert_eq!(app.piles[0].nama, "Uji • A");
+        assert_eq!(app.form.wet, "1000");
+        assert_eq!(app.form.truck, "30");
+        assert_eq!(app.form.margins[0], "0.5");
+        assert!(app.output.is_none());
+        app.calculate();
+        assert!(app.output.is_some());
+        let valid = std::fs::read_to_string(&path)?;
+        for bad in [
+            "{".into(),
+            valid.replace("\"version\": 1", "\"version\": 2"),
+            valid.replace("\"id\": \"B\"", "\"id\": \"A\""),
+        ] {
+            std::fs::write(&path, bad)?;
+            assert!(app.open_project(&path).is_err());
+            assert!(app.output.is_some() && app.piles[1].id == "B");
+        }
+        std::fs::remove_file(path)?;
+        Ok(())
     }
 
     #[test]

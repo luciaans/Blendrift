@@ -39,14 +39,55 @@ pub fn explain(error: Error) -> String {
     }
 }
 
+fn quality_bar(ui: &mut Ui, value: f64, limit: Option<f64>, failed: bool) {
+    let (rect, response) = ui.allocate_exact_size(vec2(130., 20.), Sense::hover());
+    let track = Rect::from_center_size(rect.center(), vec2(rect.width(), 8.));
+    let x = |percent: f64| track.left() + track.width() * (percent / 100.) as f32;
+    let color = match (failed, ui.visuals().dark_mode) {
+        (true, true) => PEACH,
+        (true, false) => COPPER,
+        (false, true) => Color32::from_rgb(122, 196, 182),
+        (false, false) => Color32::from_rgb(48, 111, 101),
+    };
+    let painter = ui.painter();
+    painter.rect_filled(
+        track,
+        2,
+        ui.visuals().widgets.noninteractive.bg_stroke.color,
+    );
+    if value > 0. {
+        painter.rect_filled(
+            Rect::from_min_max(track.min, pos2(x(value), track.bottom())),
+            2,
+            color,
+        );
+    }
+    if let Some(limit) = limit {
+        painter.vline(
+            x(limit),
+            rect.y_range(),
+            Stroke::new(2., ui.visuals().text_color()),
+        );
+    }
+    response.on_hover_text(
+        "Batang menunjukkan kadar pada skala 0–100%. Garis menandai batas efektif jika diisi.",
+    );
+}
+
 fn quality(ui: &mut Ui, t: &Target, b: &BlendResult) {
     let q = b.quality;
     let gaps = domain::gaps(t, q);
     Grid::new("mutu")
-        .min_col_width((ui.available_width() - 80.) / 4.)
-        .spacing([26., 6.])
+        .min_col_width((ui.available_width() - 76.) / 5.)
+        .spacing([18., 6.])
         .show(ui, |ui| {
-            for heading in ["Parameter", "Hasil", "Batas dipakai", "Status"] {
+            for heading in [
+                "Parameter",
+                "Hasil",
+                "Kadar (0–100%)",
+                "Batas dipakai",
+                "Status",
+            ] {
                 ui.label(bold(heading, 14.));
             }
             ui.end_row();
@@ -60,7 +101,12 @@ fn quality(ui: &mut Ui, t: &Target, b: &BlendResult) {
                 let gap = gaps.iter().find(|(param, _)| *param == p);
                 let digits = gap.map_or(2, |(_, v)| quality_decimals(*v));
                 ui.label(format!("{value:.digits$}%"));
-                if let Some((_, limit)) = t.limits().find(|(param, _)| *param == p) {
+                let limit = t
+                    .limits()
+                    .find(|(param, _)| *param == p)
+                    .map(|(_, value)| value);
+                quality_bar(ui, value, limit, gap.is_some());
+                if let Some(limit) = limit {
                     let op = if p == Parameter::Al { "≥" } else { "≤" };
                     ui.label(format!("{op} {limit:.digits$}%"));
                     ui.label(if gap.is_some() {

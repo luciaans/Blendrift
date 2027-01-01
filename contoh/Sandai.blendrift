@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "piles": [
+    {
+      "id": "21",
+      "nama": "ROM 21",
+      "tonase_basah_t": 1915.75,
+      "kadar_air_pct": 15.26,
+      "al2o3_pct": 50.15,
+      "rsio2_pct": 5.19,
+      "fe2o3_pct": 7.76
+    },
+    {
+      "id": "40",
+      "nama": "ROM 40",
+      "tonase_basah_t": 2073.0,
+      "kadar_air_pct": 14.68,
+      "al2o3_pct": 50.11,
+      "rsio2_pct": 5.56,
+      "fe2o3_pct": 10.87
+    },
+    {
+      "id": "52",
+      "nama": "ROM 52",
+      "tonase_basah_t": 1530.75,
+      "kadar_air_pct": 14.93,
+      "al2o3_pct": 49.84,
+      "rsio2_pct": 5.16,
+      "fe2o3_pct": 7.15
+    }
+  ],
+  "form": {
+    "wet": "2100",
+    "limits": [
+      "50",
+      "5.5",
+      "",
+      "15"
+    ],
+    "margins": [
+      "",
+      "",
+      "",
+      ""
+    ],
+    "truck": "30"
+  }
+}

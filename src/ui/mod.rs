@@ -1,4 +1,4 @@
-mod data;
+pub mod data;
 pub mod result;
 pub mod target;
 
@@ -232,6 +232,53 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
             app.page = page;
         }
     }
+    ui.add_space(18.);
+    ui.label(
+        bold("  PROYEK", 11.)
+            .extra_letter_spacing(1.3)
+            .color(Color32::from_rgb(160, 181, 181)),
+    );
+    let width = ui.available_width();
+    let project_button = |icon: &str, label: &str| {
+        Button::new((
+            RichText::new(icon.to_owned()).size(16.).color(PALE),
+            bold(label, 15.).color(PALE),
+            Atom::grow(),
+        ))
+        .gap(13.)
+        .stroke(Stroke::NONE)
+        .min_size(vec2(width, 40.))
+    };
+    if ui.add(project_button("\u{e8e5}", "Buka proyek")).clicked()
+        && let Some(path) = rfd::FileDialog::new()
+            .add_filter("Blendrift", &["blendrift"])
+            .pick_file()
+        && app.confirm_discard()
+    {
+        app.project_notice = Some(match app.open_project(&path) {
+            Ok(()) => "✓  Proyek dibuka. Periksa target dan hitung ulang campuran.".into(),
+            Err(e) => format!("⚠  {e}"),
+        });
+    }
+    if ui
+        .add_enabled(
+            !app.piles.is_empty(),
+            project_button("\u{e74e}", "Simpan proyek"),
+        )
+        .clicked()
+        && let Some(mut path) = rfd::FileDialog::new()
+            .add_filter("Blendrift", &["blendrift"])
+            .set_file_name("Campuran.blendrift")
+            .save_file()
+    {
+        if path.extension().is_none() {
+            path.set_extension("blendrift");
+        }
+        app.project_notice = Some(match app.save_project(&path) {
+            Ok(()) => format!("✓  Proyek disimpan di {}", path.display()),
+            Err(e) => format!("⚠  {e}"),
+        });
+    }
     ui.with_layout(Layout::bottom_up(Align::Min), |ui| {
         ui.label(
             RichText::new(concat!("   Blendrift    v", env!("CARGO_PKG_VERSION")))
@@ -267,6 +314,9 @@ pub fn draw(ui: &mut Ui, app: &mut App) {
     CentralPanel::default()
         .frame(Frame::new().fill(ui.visuals().panel_fill).inner_margin(32))
         .show(ui, |ui| {
+            if let Some(msg) = &app.project_notice {
+                ui.label(msg);
+            }
             ScrollArea::vertical()
                 .id_salt(app.page as u8)
                 .auto_shrink([false, true])
