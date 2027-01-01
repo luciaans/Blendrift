@@ -15,6 +15,15 @@ impl Report {
         capacity: Option<f64>,
         margin: f64,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        Self::localized(piles, capacity, margin, blendrift::Language::Id)
+    }
+
+    fn localized(
+        piles: &[Stockpile],
+        capacity: Option<f64>,
+        margin: f64,
+        lang: blendrift::Language,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
         let target = Target {
             wet_t: 1000.,
             al_min: 47.,
@@ -39,7 +48,7 @@ impl Report {
             std::process::id(),
             std::thread::current().id()
         ));
-        export(&path, piles, &out)?;
+        blendrift::io::export_in(&path, piles, &out, lang)?;
         Ok(Self(path))
     }
 }
@@ -47,6 +56,23 @@ impl Drop for Report {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
     }
+}
+
+#[test]
+fn english_report_round_trip() -> TestResult {
+    let piles = import("contoh/stockpile.csv")?;
+    let report = Report::localized(&piles, Some(30.), 0., blendrift::Language::En)?;
+    let mut book: Xlsx<_> = open_workbook(&report.0)?;
+    assert_eq!(
+        book.sheet_names(),
+        ["Data", "Summary", "Optimization", "Loading plan"]
+    );
+    let sheet = book.worksheet_range("Summary")?;
+    assert_eq!(sheet[(13, 5)], "Pass");
+    assert_eq!(sheet[(13, 1)], 990.);
+    assert_eq!(book.worksheet_range("Loading plan")?[(2, 5)], 17.);
+    assert_eq!(import(&report.0)?[0].nama, piles[0].nama);
+    Ok(())
 }
 
 #[test]

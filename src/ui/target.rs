@@ -9,31 +9,47 @@ pub struct Form {
     pub truck: String,
 }
 
-fn number(text: &str, label: &str) -> Result<f64, String> {
+fn number(lang: Language, text: &str, label: &str) -> Result<f64, String> {
     text.trim()
         .parse::<f64>()
         .ok()
         .filter(|x| x.is_finite())
-        .ok_or_else(|| format!("{label} harus berupa angka. Gunakan titik untuk desimal."))
+        .ok_or_else(|| {
+            format!(
+                "{label} {}",
+                lang.pick(
+                    "harus berupa angka. Gunakan titik untuk desimal.",
+                    "must be a number. Use a decimal point."
+                )
+            )
+        })
 }
 
 impl Form {
-    pub fn parse(&self) -> Result<(Target, Option<f64>), String> {
-        let optional =
-            |s: &str, label| (!s.trim().is_empty()).then(|| number(s, label)).transpose();
+    pub fn parse(&self, lang: Language) -> Result<(Target, Option<f64>), String> {
+        let optional = |s: &str, label| {
+            (!s.trim().is_empty())
+                .then(|| number(lang, s, label))
+                .transpose()
+        };
         let margin = |i: usize| -> Result<f64, String> {
             let v = optional(&self.margins[i], "Margin")?.unwrap_or_default();
             if v != 0. && self.limits[i].trim().is_empty() {
-                return Err("Isi batas mutu sebelum menambahkan margin.".into());
+                return Err(lang
+                    .pick(
+                        "Isi batas mutu sebelum menambahkan margin.",
+                        "Enter a quality limit before adding a margin.",
+                    )
+                    .into());
             }
             Ok(v)
         };
         let target = Target {
-            wet_t: number(&self.wet, "Tonase")?,
-            al_min: number(&self.limits[0], "Al₂O₃")?,
-            si_max: number(&self.limits[1], "R-SiO₂")?,
+            wet_t: number(lang, &self.wet, lang.pick("Tonase", "Tonnage"))?,
+            al_min: number(lang, &self.limits[0], "Al₂O₃")?,
+            si_max: number(lang, &self.limits[1], "R-SiO₂")?,
             fe_max: optional(&self.limits[2], "Fe₂O₃")?,
-            water_max: optional(&self.limits[3], "Kadar air")?,
+            water_max: optional(&self.limits[3], lang.pick("Kadar air", "Moisture"))?,
             margin: Quality {
                 al: margin(0)?,
                 si: margin(1)?,
@@ -41,9 +57,14 @@ impl Form {
                 water: margin(3)?,
             },
         };
-        let truck = optional(&self.truck, "Kapasitas truk")?;
+        let truck = optional(&self.truck, lang.pick("Kapasitas truk", "Truck capacity"))?;
         if truck.is_some_and(|v| v <= 0.) {
-            return Err("Kapasitas truk harus positif.".into());
+            return Err(lang
+                .pick(
+                    "Kapasitas truk harus positif.",
+                    "Truck capacity must be positive.",
+                )
+                .into());
         }
         Ok((target, truck))
     }
@@ -60,10 +81,14 @@ fn field(ui: &mut Ui, value: &mut String, hint: &str, label: &str) -> bool {
 }
 
 pub fn show(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang;
     title(
         ui,
-        "Target campuran",
-        "Isi tonase dan batas mutu. Gunakan titik untuk desimal.",
+        lang.pick("Target campuran", "Blend target"),
+        lang.pick(
+            "Isi tonase dan batas mutu. Gunakan titik untuk desimal.",
+            "Enter tonnage and quality limits. Use a decimal point.",
+        ),
     );
     let f = &mut app.form;
     let mut changed = false;
@@ -71,14 +96,25 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         ui.set_width(ui.available_width());
         ui.spacing_mut().text_edit_width = (ui.available_width() - 12.) / 2. - 20.;
         ui.columns(2, |cols| {
-            cols[0].label(bold("Tonase basah (t)", 15.));
-            changed |= field(&mut cols[0], &mut f.wet, "Wajib", "Tonase basah");
-            cols[1].label(bold("Kapasitas truk (t)", 15.));
+            cols[0].label(bold(lang.pick("Tonase basah (t)", "Wet tonnage (t)"), 15.));
+            changed |= field(
+                &mut cols[0],
+                &mut f.wet,
+                lang.pick("Wajib", "Required"),
+                lang.pick("Tonase basah", "Wet tonnage"),
+            );
+            cols[1].label(bold(
+                lang.pick("Kapasitas truk (t)", "Truck capacity (t)"),
+                15.,
+            ));
             changed |= field(
                 &mut cols[1],
                 &mut f.truck,
-                "Opsional",
-                "Kapasitas truk untuk daftar muat",
+                lang.pick("Opsional", "Optional"),
+                lang.pick(
+                    "Kapasitas truk untuk daftar muat",
+                    "Truck capacity for the loading plan",
+                ),
             );
         });
         ui.add_space(6.);
@@ -89,15 +125,19 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             .spacing([12., 12.])
             .min_col_width(width)
             .show(ui, |ui| {
-                for label in ["Parameter", "Batas (%)", "Margin (poin %)"] {
+                for label in [
+                    "Parameter",
+                    lang.pick("Batas (%)", "Limit (%)"),
+                    lang.pick("Margin (poin %)", "Margin (percentage points)"),
+                ] {
                     ui.label(bold(label, 15.));
                 }
                 ui.end_row();
                 for (i, label) in [
                     "Al₂O₃ minimum",
-                    "R-SiO₂ maksimum",
-                    "Fe₂O₃ maksimum",
-                    "Air maksimum",
+                    lang.pick("R-SiO₂ maksimum", "R-SiO₂ maximum"),
+                    lang.pick("Fe₂O₃ maksimum", "Fe₂O₃ maximum"),
+                    lang.pick("Air maksimum", "Maximum moisture"),
                 ]
                 .iter()
                 .enumerate()
@@ -106,7 +146,11 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                     changed |= field(
                         ui,
                         &mut f.limits[i],
-                        if i < 2 { "Wajib" } else { "Opsional" },
+                        if i < 2 {
+                            lang.pick("Wajib", "Required")
+                        } else {
+                            lang.pick("Opsional", "Optional")
+                        },
                         label,
                     );
                     changed |= field(ui, &mut f.margins[i], "0", &format!("Margin {label}"));
@@ -114,7 +158,10 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 }
             });
         ui.add_space(5.);
-        ui.weak("Margin menaikkan batas minimum dan menurunkan batas maksimum.");
+        ui.weak(lang.pick(
+            "Margin menaikkan batas minimum dan menurunkan batas maksimum.",
+            "Margins raise minimum limits and lower maximum limits.",
+        ));
     });
     if changed {
         app.invalidate();
@@ -132,7 +179,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             app.page = Page::Data;
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if primary(ui, "Hitung campuran   →").clicked() {
+            if primary(ui, lang.pick("Hitung campuran   →", "Calculate blend   →")).clicked() {
                 app.calculate();
             }
         });

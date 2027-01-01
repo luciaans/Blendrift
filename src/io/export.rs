@@ -1,4 +1,5 @@
 use super::FIELDS;
+use crate::Language;
 use crate::domain::{self, BlendResult, Output, Parameter, Stockpile};
 use rust_xlsxwriter::{
     ExcelDateTime, Format,
@@ -59,11 +60,17 @@ fn header() -> Format {
         .set_bold()
         .set_font_size(10)
 }
-fn status(sheet: &mut Worksheet, row: u32, col: u16, passed: bool) -> Result<(), XlsxError> {
+fn status(
+    lang: Language,
+    sheet: &mut Worksheet,
+    row: u32,
+    col: u16,
+    passed: bool,
+) -> Result<(), XlsxError> {
     let (label, bg, fg) = if passed {
-        ("Lolos", 0xDFEFE7, 0x175B44)
+        (lang.pick("Lolos", "Pass"), 0xDFEFE7, 0x175B44)
     } else {
-        ("Tidak lolos", 0xFBE3DD, 0x9B311F)
+        (lang.pick("Tidak lolos", "Fail"), 0xFBE3DD, 0x9B311F)
     };
     sheet.write_string_with_format(
         row,
@@ -90,6 +97,15 @@ fn section(sheet: &mut Worksheet, row: u32, title: &str) -> Result<(), XlsxError
 }
 
 pub fn export(path: &Path, piles: &[Stockpile], out: &Output) -> Result<(), ExportError> {
+    export_in(path, piles, out, Language::Id)
+}
+
+pub fn export_in(
+    path: &Path,
+    piles: &[Stockpile],
+    out: &Output,
+    lang: Language,
+) -> Result<(), ExportError> {
     if !path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("xlsx"))
@@ -131,10 +147,17 @@ pub fn export(path: &Path, piles: &[Stockpile], out: &Output) -> Result<(), Expo
     }
     data.autofilter(0, 0, piles.len() as u32, 6)?;
 
-    summary(book.add_worksheet(), piles, out)?;
-    allocation(book.add_worksheet(), piles, &out.blend, None, out)?;
+    summary(lang, book.add_worksheet(), piles, out)?;
+    allocation(lang, book.add_worksheet(), piles, &out.blend, None, out)?;
     if let Some(p) = plan.filter(|p| p.passed) {
-        allocation(book.add_worksheet(), piles, &p.blend, Some(&p.counts), out)?;
+        allocation(
+            lang,
+            book.add_worksheet(),
+            piles,
+            &p.blend,
+            Some(&p.counts),
+            out,
+        )?;
     }
     for sheet in book.worksheets_mut() {
         sheet
@@ -146,7 +169,10 @@ pub fn export(path: &Path, piles: &[Stockpile], out: &Output) -> Result<(), Expo
             .set_screen_gridlines(false)
             .set_default_row_height(22.)
             .set_header("&L&BBlendrift&R&A")
-            .set_footer("&LLaporan campuran bauksit&RHalaman &P dari &N");
+            .set_footer(lang.pick(
+                "&LLaporan campuran bauksit&RHalaman &P dari &N",
+                "&LBauxite blend report&RPage &P of &N",
+            ));
     }
     let bytes = book.save_to_buffer()?;
     let mut file = match File::create_new(path) {
@@ -161,13 +187,18 @@ pub fn export(path: &Path, piles: &[Stockpile], out: &Output) -> Result<(), Expo
     Ok(())
 }
 
-fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), ExportError> {
+fn summary(
+    lang: Language,
+    s: &mut Worksheet,
+    piles: &[Stockpile],
+    out: &Output,
+) -> Result<(), ExportError> {
     let t = out.target;
     let plan = out.trips.as_ref().and_then(|r| r.as_ref().ok());
     let stock: f64 = piles.iter().map(|p| p.tonase_basah_t).sum();
     let final_blend = plan.map_or(&out.blend, |p| &p.blend);
     let delta = final_blend.wet_t - t.wet_t;
-    s.set_name("Ringkasan")?
+    s.set_name(lang.pick("Ringkasan", "Summary"))?
         .set_active(true)
         .set_zoom(85)
         .set_tab_color(COPPER);
@@ -181,7 +212,7 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
             0,
             0,
             5,
-            "Laporan campuran bauksit",
+            lang.pick("Laporan campuran bauksit", "Bauxite blend report"),
             &title.clone().set_font_size(18),
         )?
         .merge_range(
@@ -205,10 +236,10 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
         .set_row_height(2, 8)?
         .set_row_height(3, 32)?;
     for (col, label) in [
-        (0, "Ekspor (UTC)"),
-        (2, "Versi aplikasi"),
+        (0, lang.pick("Ekspor (UTC)", "Exported (UTC)")),
+        (2, lang.pick("Versi aplikasi", "App version")),
         (4, "Stockpile"),
-        (6, "Stok awal (t)"),
+        (6, lang.pick("Stok awal (t)", "Initial stock (t)")),
     ] {
         s.write_string_with_format(1, col, label, &meta)?;
     }
@@ -222,18 +253,22 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
     .write_number_with_format(1, 5, piles.len() as f64, &meta)?
     .write_number_with_format(1, 7, stock, &numeric(&meta))?;
     for (col, label, val) in [
-        (0, "Target basah (t)", Some(t.wet_t)),
-        (2, "Truk (t/rit)", out.capacity),
+        (
+            0,
+            lang.pick("Target basah (t)", "Wet target (t)"),
+            Some(t.wet_t),
+        ),
+        (2, lang.pick("Truk (t/rit)", "Truck (t/trip)"), out.capacity),
         (
             4,
             if plan.is_some() {
-                "Setelah rit (t)"
+                lang.pick("Setelah rit (t)", "Rounded (t)")
             } else {
-                "Optimasi (t)"
+                lang.pick("Optimasi (t)", "Optimized (t)")
             },
             Some(final_blend.wet_t),
         ),
-        (6, "Selisih (t)", Some(delta)),
+        (6, lang.pick("Selisih (t)", "Difference (t)"), Some(delta)),
     ] {
         let bg = if col == 6 && delta.abs() > 1e-6 {
             0xFFE2C8
@@ -257,7 +292,7 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
     section(
         s,
         4,
-        "01    Kendali mutu   /   Kadar dalam persen, margin dan jarak dalam poin persen",
+        lang.pick("01    Kendali mutu   /   Kadar dalam persen, margin dan jarak dalam poin persen", "01    Quality control   /   Grades in percent, margins and differences in percentage points"),
     )?;
     s.write_row_with_format(
         5,
@@ -266,11 +301,11 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
             "Parameter",
             "Target",
             "Margin",
-            "Batas efektif",
-            "Optimasi",
-            "Setelah rit",
-            "Jarak ke batas",
-            "Status akhir",
+            lang.pick("Batas efektif", "Effective limit"),
+            lang.pick("Optimasi", "Optimization"),
+            lang.pick("Setelah rit", "After rounding"),
+            lang.pick("Jarak ke batas", "Limit difference"),
+            lang.pick("Status akhir", "Final status"),
         ],
         &centered(&header()),
     )?;
@@ -288,7 +323,7 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
         ),
         (
             Parameter::Si,
-            "R-SiO₂ maksimum",
+            lang.pick("R-SiO₂ maksimum", "R-SiO₂ maximum"),
             Some(t.si_max),
             m.si,
             q.si,
@@ -296,7 +331,7 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
         ),
         (
             Parameter::Fe,
-            "Fe₂O₃ maksimum",
+            lang.pick("Fe₂O₃ maksimum", "Fe₂O₃ maximum"),
             t.fe_max,
             m.fe,
             q.fe,
@@ -304,7 +339,7 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
         ),
         (
             Parameter::Water,
-            "Air maksimum",
+            lang.pick("Air maksimum", "Max. moisture"),
             t.water_max,
             m.water,
             q.water,
@@ -334,12 +369,12 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
             }
         }
         if limit.is_some() {
-            status(s, row, 7, gap.is_none())?;
+            status(lang, s, row, 7, gap.is_none())?;
         } else {
             s.write_string_with_format(
                 row,
                 7,
-                "Tanpa batas",
+                lang.pick("Tanpa batas", "No limit"),
                 &centered(&text).set_font_color(0x577072),
             )?;
         }
@@ -347,26 +382,34 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
     section(
         s,
         10,
-        "02    Neraca tonase   /   Perbandingan terhadap target basah",
+        lang.pick(
+            "02    Neraca tonase   /   Perbandingan terhadap target basah",
+            "02    Tonnage balance   /   Comparison with wet target",
+        ),
     )?;
     s.write_row_with_format(
         11,
         0,
         [
-            "Tahap",
-            "Basah (t)",
-            "Kering (t)",
-            "Selisih (t)",
-            "Jumlah rit",
-            "Status mutu",
-            "Sisa stok (t)",
-            "Capaian",
+            lang.pick("Tahap", "Stage"),
+            lang.pick("Basah (t)", "Wet (t)"),
+            lang.pick("Kering (t)", "Dry (t)"),
+            lang.pick("Selisih (t)", "Difference (t)"),
+            lang.pick("Jumlah rit", "Trips"),
+            lang.pick("Status mutu", "Quality status"),
+            lang.pick("Sisa stok (t)", "Stock left (t)"),
+            lang.pick("Capaian", "Target met (%)"),
         ],
         &centered(&header()),
     )?;
     for (row, label, b, rit) in [
-        (12, "Optimasi", &out.blend, None),
-        (13, "Setelah rit", final_blend, plan),
+        (12, lang.pick("Optimasi", "Optimization"), &out.blend, None),
+        (
+            13,
+            lang.pick("Setelah rit", "After rounding"),
+            final_blend,
+            plan,
+        ),
     ] {
         if row == 13 && rit.is_none() {
             s.set_row_height(row, 5)?;
@@ -394,18 +437,38 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
         } else {
             s.write_string_with_format(row, 4, "—", &centered(&text))?;
         }
-        status(s, row, 5, domain::gaps(&t, b.quality).is_empty())?;
+        status(lang, s, row, 5, domain::gaps(&t, b.quality).is_empty())?;
     }
     s.set_row_height(14, 7)?;
     let note = match &out.trips {
-        None => "Kapasitas truk belum diisi. Laporan ini hanya memuat hasil optimasi.".into(),
-        Some(Err(e)) => format!("Daftar muat tidak tersedia. {e}"),
-        Some(Ok(p)) if !p.passed => {
-            "Mutu setelah pembulatan tidak lolos. Jangan gunakan hasil rit untuk pemuatan.".into()
-        }
-        Some(Ok(_)) if delta.abs() <= 1e-6 => {
-            "Mutu dan tonase setelah pembulatan rit memenuhi target.".into()
-        }
+        None => lang
+            .pick(
+                "Kapasitas truk belum diisi. Laporan ini hanya memuat hasil optimasi.",
+                "No truck capacity specified. This report contains optimization results only.",
+            )
+            .into(),
+        Some(Err(e)) => format!(
+            "{} {}",
+            lang.pick("Daftar muat tidak tersedia.", "Loading plan unavailable."),
+            lang.domain_error(e)
+        ),
+        Some(Ok(p)) if !p.passed => lang
+            .pick(
+                "Mutu setelah pembulatan tidak lolos. Jangan gunakan hasil rit untuk pemuatan.",
+                "Quality failed after rounding. Do not use these trips for loading.",
+            )
+            .into(),
+        Some(Ok(_)) if delta.abs() <= 1e-6 => lang
+            .pick(
+                "Mutu dan tonase setelah pembulatan rit memenuhi target.",
+                "Quality and tonnage meet the target after rounding to whole trips.",
+            )
+            .into(),
+        Some(Ok(_)) if lang == Language::En => format!(
+            "Quality passed. Rounded tonnage is {:.2} t {} target. Check shipping tolerance before loading.",
+            delta.abs(),
+            if delta < 0. { "below" } else { "above" }
+        ),
         Some(Ok(_)) => format!(
             "Mutu lolos. Tonase setelah pembulatan {} {} t dari target. Periksa toleransi pengiriman sebelum memuat.",
             if delta < 0. { "kurang" } else { "lebih" },
@@ -424,22 +487,26 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
             .set_text_wrap(),
     )?;
     s.set_row_height(16, 8)?;
-    section(s, 17, "03    Dasar perhitungan")?;
+    section(
+        s,
+        17,
+        lang.pick("03    Dasar perhitungan", "03    Calculation basis"),
+    )?;
     for (row, label, detail) in [
         (
             18,
-            "Basis kadar",
-            "Kadar oksida dihitung berdasarkan tonase kering. Kadar air dihitung berdasarkan tonase basah.",
+            lang.pick("Basis kadar", "Grade basis"),
+            lang.pick("Kadar oksida dihitung berdasarkan tonase kering. Kadar air dihitung berdasarkan tonase basah.", "Oxide grades use dry tonnage. Moisture uses wet tonnage."),
         ),
         (
             19,
-            "Jarak ke batas",
-            "Nilai positif berarti masih ada ruang hingga batas efektif. Nilai negatif menunjukkan pelanggaran batas.",
+            lang.pick("Jarak ke batas", "Limit difference"),
+            lang.pick("Nilai positif berarti masih ada ruang hingga batas efektif. Nilai negatif menunjukkan pelanggaran batas.", "Positive values indicate room to the effective limit. Negative values indicate a violation."),
         ),
         (
             20,
-            "Status akhir",
-            "Penilaian memakai kadar setelah rit jika tersedia, atau hasil optimasi. Angka dinilai sebelum pembulatan tampilan.",
+            lang.pick("Status akhir", "Final status"),
+            lang.pick("Penilaian memakai kadar setelah rit jika tersedia, atau hasil optimasi. Angka dinilai sebelum pembulatan tampilan.", "Status uses grades after trip rounding when available, otherwise optimized grades. Checks use unrounded values."),
         ),
     ] {
         s.write_string_with_format(row, 0, label, &band(row).set_bold())?
@@ -456,6 +523,7 @@ fn summary(s: &mut Worksheet, piles: &[Stockpile], out: &Output) -> Result<(), E
     Ok(())
 }
 fn allocation(
+    lang: Language,
     sheet: &mut Worksheet,
     piles: &[Stockpile],
     blend: &BlendResult,
@@ -463,28 +531,32 @@ fn allocation(
     out: &Output,
 ) -> Result<(), XlsxError> {
     let name = if counts.is_some() {
-        "Daftar muat"
+        lang.pick("Daftar muat", "Loading plan")
     } else {
-        "Optimasi"
+        lang.pick("Optimasi", "Optimization")
     };
     sheet
         .set_name(name)?
         .set_column_range_width(0, 8, 16)?
         .set_column_width(1, 30)?
         .set_tab_color(if counts.is_some() { 0xB8672E } else { INK });
-    let sixth = if counts.is_some() { "Rit" } else { "Air (%)" };
+    let sixth = if counts.is_some() {
+        lang.pick("Rit", "Trips")
+    } else {
+        lang.pick("Air (%)", "Moisture (%)")
+    };
     table(
         sheet,
         &[
             "ID",
             "Stockpile",
-            "Basah (t)",
-            "Kering (t)",
-            "Porsi (%)",
+            lang.pick("Basah (t)", "Wet (t)"),
+            lang.pick("Kering (t)", "Dry (t)"),
+            lang.pick("Porsi (%)", "Share (%)"),
             sixth,
-            "Stok awal (t)",
-            "Sisa stok (t)",
-            "Terpakai",
+            lang.pick("Stok awal (t)", "Initial stock (t)"),
+            lang.pick("Sisa stok (t)", "Stock left (t)"),
+            lang.pick("Terpakai", "Used"),
         ],
     )?;
     let stock: f64 = piles.iter().map(|p| p.tonase_basah_t).sum();
@@ -550,14 +622,14 @@ fn allocation(
         .set_row_height(total + 1, 8)?
         .write_string_with_format(row, 0, "Target (t)", &info)?
         .write_number_with_format(row, 1, out.target.wet_t, &numeric(&info))?
-        .write_string_with_format(row, 2, "Selisih (t)", &info)?
+        .write_string_with_format(row, 2, lang.pick("Selisih (t)", "Difference (t)"), &info)?
         .write_number_with_format(
             row,
             3,
             blend.wet_t - out.target.wet_t,
             &numeric(&info).set_num_format(DELTA),
         )?
-        .write_string_with_format(row, 4, "Capaian", &info)?
+        .write_string_with_format(row, 4, lang.pick("Capaian", "Target met (%)"), &info)?
         .write_number_with_format(
             row,
             5,
@@ -566,18 +638,35 @@ fn allocation(
         )?;
     if let (Some(_), Some(cap)) = (counts, out.capacity) {
         sheet
-            .merge_range(row, 6, row, 7, "Kapasitas truk (t/rit)", &info)?
+            .merge_range(
+                row,
+                6,
+                row,
+                7,
+                lang.pick("Kapasitas truk (t/rit)", "Truck capacity (t/trip)"),
+                &info,
+            )?
             .write_number_with_format(row, 8, cap, &numeric(&info))?;
     } else {
-        sheet.merge_range(row, 6, row, 8, "Alokasi sebelum pembulatan rit", &info)?;
+        sheet.merge_range(
+            row,
+            6,
+            row,
+            8,
+            lang.pick(
+                "Alokasi sebelum pembulatan rit",
+                "Allocation before trip rounding",
+            ),
+            &info,
+        )?;
     }
     let q = blend.quality;
-    sheet.write_string_with_format(row + 1, 0, "Mutu (%)", &info)?;
+    sheet.write_string_with_format(row + 1, 0, lang.pick("Mutu (%)", "Quality (%)"), &info)?;
     for (col, (name, value)) in [1, 3, 5, 7].into_iter().zip([
         ("Al₂O₃", q.al),
         ("R-SiO₂", q.si),
         ("Fe₂O₃", q.fe),
-        ("Air", q.water),
+        (lang.pick("Air", "Moisture"), q.water),
     ]) {
         sheet
             .write_string_with_format(row + 1, col, name, &info)?

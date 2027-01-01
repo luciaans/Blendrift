@@ -27,6 +27,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .egui_ctx
                 .load_texture("Blendrift", logo, Default::default());
             Ok(Box::new(app::App {
+                lang: app::App::preferred_language(),
                 logo: Some(logo),
                 ..Default::default()
             }))

@@ -5,6 +5,7 @@ use rfd::FileDialog;
 use std::{fs::File, io::Write};
 
 fn template(app: &mut App) {
+    let lang = app.lang;
     if let Some(path) = FileDialog::new()
         .add_filter("CSV", &["csv"])
         .set_file_name("template-stockpile.csv")
@@ -12,19 +13,30 @@ fn template(app: &mut App) {
     {
         app.notice = Some(
             match File::create_new(&path).and_then(|mut f| writeln!(f, "{}", FIELDS.join(","))) {
-                Ok(()) => format!("✓  Template disimpan di {}", path.display()),
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    "⚠  Nama file sudah dipakai. Pilih nama baru agar file lama tetap aman.".into()
-                }
-                Err(e) => format!("⚠  Gagal menyimpan template: {e}"),
+                Ok(()) => format!(
+                    "✓  {} {}",
+                    lang.pick("Template disimpan di", "Template saved to"),
+                    path.display()
+                ),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => lang
+                    .pick(
+                        "⚠  Nama file sudah dipakai. Pilih nama baru agar file lama tetap aman.",
+                        "⚠  File already exists. Choose a different name.",
+                    )
+                    .into(),
+                Err(e) => format!(
+                    "⚠  {} {e}",
+                    lang.pick("Gagal menyimpan template:", "Could not save template:")
+                ),
             },
         );
     }
 }
 
 fn actions(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang;
     ui.horizontal(|ui| {
-        if file_button(ui, "Impor file", true, true).clicked()
+        if file_button(ui, lang.pick("Impor file", "Import file"), true, true).clicked()
             && let Some(path) = FileDialog::new()
                 .add_filter("Stockpile", &["csv", "xlsx"])
                 .pick_file()
@@ -32,7 +44,14 @@ fn actions(ui: &mut Ui, app: &mut App) {
         {
             app.load(&path);
         }
-        if file_button(ui, "Unduh template", false, false).clicked() {
+        if file_button(
+            ui,
+            lang.pick("Unduh template", "Get template"),
+            false,
+            false,
+        )
+        .clicked()
+        {
             template(app);
         }
     });
@@ -136,6 +155,7 @@ fn stockpile_sketch(ui: &Ui, rect: Rect) {
 }
 
 fn empty(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang;
     let width = ui.available_width();
     let h = (width * 0.28).clamp(228., 300.);
     card(ui).inner_margin(0).show(ui, |ui| {
@@ -150,20 +170,28 @@ fn empty(ui: &mut Ui, app: &mut App) {
             image.left_bottom() - vec2(12., 0.),
         );
         ui.scope_builder(UiBuilder::new().max_rect(content), |ui| {
-            ui.label(bold("Impor data laboratorium", 21.));
-            ui.label(
+            ui.label(bold(
+                lang.pick("Impor data laboratorium", "Import lab data"),
+                21.,
+            ));
+            ui.label(lang.pick(
                 "Pilih file CSV atau Excel (.xlsx) berisi tonase, kadar air, dan kadar oksida.",
-            );
+                "Select a CSV or Excel (.xlsx) file with tonnage, moisture and oxide grades.",
+            ));
             ui.add_space(12.);
             actions(ui, app);
         });
     });
     ui.add_space(17.);
-    ui.label(bold("Contoh data stockpile", 18.));
+    ui.label(bold(
+        lang.pick("Contoh data stockpile", "Sample stockpile data"),
+        18.,
+    ));
     ui.label(
-        RichText::new(
+        RichText::new(lang.pick(
             "Gunakan ID unik dan titik untuk desimal. Pertahankan nama kolom pada template.",
-        )
+            "Use unique IDs and a decimal point. Keep the template column names.",
+        ))
         .weak(),
     );
     static EXAMPLE: std::sync::LazyLock<Vec<Stockpile>> = std::sync::LazyLock::new(|| {
@@ -174,18 +202,20 @@ fn empty(ui: &mut Ui, app: &mut App) {
             .flatten()
             .collect()
     });
-    stockpile_table(ui, &EXAMPLE, false);
+    stockpile_table(ui, lang, &EXAMPLE, false);
 }
 
-const LABELS: [&str; 7] = [
-    "ID",
-    "Stockpile",
-    "Tonase basah (t)",
-    "Kadar air (%)",
-    "Al₂O₃ (%)",
-    "R-SiO₂ (%)",
-    "Fe₂O₃ (%)",
-];
+fn labels(lang: Language) -> [&'static str; 7] {
+    [
+        "ID",
+        "Stockpile",
+        lang.pick("Tonase basah (t)", "Wet tonnage (t)"),
+        lang.pick("Kadar air (%)", "Moisture (%)"),
+        "Al₂O₃ (%)",
+        "R-SiO₂ (%)",
+        "Fe₂O₃ (%)",
+    ]
+}
 
 pub struct Edit {
     row: usize,
@@ -211,15 +241,20 @@ impl Edit {
     }
 
     fn apply(&self, app: &mut App) -> Result<(), String> {
+        let lang = app.lang;
         let mut piles = app.piles.clone();
         let pile = piles
             .get_mut(self.row)
-            .ok_or("Stockpile tidak ditemukan.")?;
+            .ok_or(lang.pick("Stockpile tidak ditemukan.", "Stockpile not found."))?;
         let number = |i: usize| {
             self.fields[i].trim().parse::<f64>().map_err(|_| {
                 format!(
-                    "{} harus berupa angka. Gunakan titik untuk desimal.",
-                    LABELS[i]
+                    "{} {}",
+                    labels(lang)[i],
+                    lang.pick(
+                        "harus berupa angka. Gunakan titik untuk desimal.",
+                        "must be a number. Use a decimal point."
+                    )
                 )
             })
         };
@@ -232,16 +267,23 @@ impl Edit {
             rsio2_pct: number(5)?,
             fe2o3_pct: number(6)?,
         };
-        blendrift::domain::validate(&piles).map_err(|e| e.to_string())?;
+        blendrift::domain::validate(&piles).map_err(|e| lang.domain_error(&e))?;
         app.piles = piles;
         app.invalidate();
         app.dirty = true;
-        app.notice = Some("✓  Data diperbarui. Simpan proyek untuk menyimpan perubahan.".into());
+        app.notice = Some(
+            lang.pick(
+                "✓  Data diperbarui. Simpan proyek untuk menyimpan perubahan.",
+                "✓  Data updated. Save the project to keep your changes.",
+            )
+            .into(),
+        );
         Ok(())
     }
 }
 
 fn editor(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang;
     let Some(mut edit) = app.edit.take() else {
         return;
     };
@@ -251,13 +293,16 @@ fn editor(ui: &mut Ui, app: &mut App) {
         .show(ui.ctx(), |ui| {
             ui.set_width(410.);
             ui.label(bold("Edit stockpile", 21.));
-            ui.weak("Gunakan titik untuk desimal. File asal tetap utuh.");
+            ui.weak(lang.pick(
+                "Gunakan titik untuk desimal. File asal tetap utuh.",
+                "Use a decimal point. The source file stays unchanged.",
+            ));
             ui.separator();
             Grid::new("fields")
                 .min_col_width(145.)
                 .spacing([14., 8.])
                 .show(ui, |ui| {
-                    for (label, field) in LABELS.into_iter().zip(&mut edit.fields) {
+                    for (label, field) in labels(lang).into_iter().zip(&mut edit.fields) {
                         ui.label(label);
                         if ui
                             .add_sized(
@@ -277,10 +322,10 @@ fn editor(ui: &mut Ui, app: &mut App) {
             ui.add_space(6.);
             ui.horizontal(|ui| {
                 close = ui
-                    .add(Button::new("Batal").min_size(vec2(84., 40.)))
+                    .add(Button::new(lang.pick("Batal", "Cancel")).min_size(vec2(84., 40.)))
                     .clicked();
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if primary(ui, "Terapkan").clicked() {
+                    if primary(ui, lang.pick("Terapkan", "Apply")).clicked() {
                         match edit.apply(app) {
                             Ok(()) => close = true,
                             Err(e) => edit.error = Some(e),
@@ -294,7 +339,12 @@ fn editor(ui: &mut Ui, app: &mut App) {
     }
 }
 
-fn stockpile_table(ui: &mut Ui, piles: &[Stockpile], editable: bool) -> Option<Edit> {
+fn stockpile_table(
+    ui: &mut Ui,
+    lang: Language,
+    piles: &[Stockpile],
+    editable: bool,
+) -> Option<Edit> {
     let mut edit = None;
     let bg = if ui.visuals().dark_mode {
         Color32::from_rgb(42, 65, 67)
@@ -338,7 +388,7 @@ fn stockpile_table(ui: &mut Ui, piles: &[Stockpile], editable: bool) -> Option<E
                 table = table.column(Column::exact(54.));
             }
             let table = table.header(header_h, |mut row| {
-                for (i, title) in LABELS.iter().enumerate() {
+                for (i, title) in labels(lang).iter().enumerate() {
                     row.col(|ui| {
                         if i < 2 {
                             ui.label(bold(*title, 14.));
@@ -405,10 +455,14 @@ fn stockpile_table(ui: &mut Ui, piles: &[Stockpile], editable: bool) -> Option<E
 }
 
 pub fn show(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang;
     title(
         ui,
-        "Data stockpile",
-        "Periksa stok dan kadar bahan sebelum menentukan target campuran.",
+        lang.pick("Data stockpile", "Stockpile data"),
+        lang.pick(
+            "Periksa stok dan kadar bahan sebelum menentukan target campuran.",
+            "Check stock and grades before setting the blend target.",
+        ),
     );
     if app.piles.is_empty() {
         empty(ui, app);
@@ -417,11 +471,20 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         if !app.piles.is_empty() {
             let total: f64 = app.piles.iter().map(|p| p.tonase_basah_t).sum();
             ui.label(format!(
-                "{}   /   {} stockpile   /   {total:.2} t basah",
+                "{}   /   {} {}   /   {total:.2} t {}",
                 app.filename,
-                app.piles.len()
+                app.piles.len(),
+                lang.pick(
+                    "stockpile",
+                    if app.piles.len() == 1 {
+                        "stockpile"
+                    } else {
+                        "stockpiles"
+                    }
+                ),
+                lang.pick("basah", "wet")
             ));
-            if let Some(edit) = stockpile_table(ui, &app.piles, true) {
+            if let Some(edit) = stockpile_table(ui, lang, &app.piles, true) {
                 app.edit = Some(edit);
             }
             editor(ui, app);
@@ -434,7 +497,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         ui.add_space(10.);
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if primary(ui, "Lanjut ke target   →").clicked() {
+                if primary(ui, lang.pick("Lanjut ke target   →", "Set target   →")).clicked() {
                     app.page = Page::Target;
                 }
             })

@@ -1,3 +1,4 @@
+use blendrift::Language;
 pub mod data;
 pub mod result;
 pub mod target;
@@ -182,6 +183,7 @@ fn title(ui: &mut Ui, title: &str, description: &str) {
 }
 
 fn sidebar(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang;
     ui.visuals_mut().override_text_color = Some(PALE);
     ui.add_space(10.);
     ui.horizontal(|ui| {
@@ -193,7 +195,7 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
     });
     ui.add_space(44.);
     ui.label(
-        bold("  PERENCANAAN", 11.)
+        bold(lang.pick("  PERENCANAAN", "  PLANNING"), 11.)
             .extra_letter_spacing(1.3)
             .color(Color32::from_rgb(160, 181, 181)),
     );
@@ -205,7 +207,12 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
     for (page, icon, label, enabled) in [
         (Page::Data, "\u{e80a}", "Data", true),
         (Page::Target, "\u{e9d2}", "Target", !app.piles.is_empty()),
-        (Page::Result, "\u{e9d9}", "Hasil", app.output.is_some()),
+        (
+            Page::Result,
+            "\u{e9d9}",
+            lang.pick("Hasil", "Results"),
+            app.output.is_some(),
+        ),
     ] {
         let active = app.page == page;
         let color = if active { PEACH } else { PALE };
@@ -234,7 +241,7 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
     }
     ui.add_space(18.);
     ui.label(
-        bold("  PROYEK", 11.)
+        bold(lang.pick("  PROYEK", "  PROJECT"), 11.)
             .extra_letter_spacing(1.3)
             .color(Color32::from_rgb(160, 181, 181)),
     );
@@ -249,33 +256,47 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
         .stroke(Stroke::NONE)
         .min_size(vec2(width, 40.))
     };
-    if ui.add(project_button("\u{e8e5}", "Buka proyek")).clicked()
+    if ui
+        .add(project_button(
+            "\u{e8e5}",
+            lang.pick("Buka proyek", "Open project"),
+        ))
+        .clicked()
         && let Some(path) = rfd::FileDialog::new()
             .add_filter("Blendrift", &["blendrift"])
             .pick_file()
         && app.confirm_discard()
     {
         app.project_notice = Some(match app.open_project(&path) {
-            Ok(()) => "✓  Proyek dibuka. Periksa target dan hitung ulang campuran.".into(),
+            Ok(()) => lang
+                .pick(
+                    "✓  Proyek dibuka. Periksa target dan hitung ulang campuran.",
+                    "✓  Project opened. Review the target and recalculate the blend.",
+                )
+                .into(),
             Err(e) => format!("⚠  {e}"),
         });
     }
     if ui
         .add_enabled(
             !app.piles.is_empty(),
-            project_button("\u{e74e}", "Simpan proyek"),
+            project_button("\u{e74e}", lang.pick("Simpan proyek", "Save project")),
         )
         .clicked()
         && let Some(mut path) = rfd::FileDialog::new()
             .add_filter("Blendrift", &["blendrift"])
-            .set_file_name("Campuran.blendrift")
+            .set_file_name(lang.pick("Campuran.blendrift", "Blend.blendrift"))
             .save_file()
     {
         if path.extension().is_none() {
             path.set_extension("blendrift");
         }
         app.project_notice = Some(match app.save_project(&path) {
-            Ok(()) => format!("✓  Proyek disimpan di {}", path.display()),
+            Ok(()) => format!(
+                "✓  {} {}",
+                lang.pick("Proyek disimpan di", "Project saved to"),
+                path.display()
+            ),
             Err(e) => format!("⚠  {e}"),
         });
     }
@@ -285,11 +306,33 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
                 .small()
                 .color(Color32::LIGHT_GRAY),
         );
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.;
+            ui.label(bold(lang.pick("Bahasa", "Language"), 14.).color(PALE));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                for (choice, code, hint) in [
+                    (Language::En, "EN", "English"),
+                    (Language::Id, "ID", "Bahasa Indonesia"),
+                ] {
+                    let active = lang == choice;
+                    let button =
+                        Button::new(bold(code, 14.).color(if active { INK } else { PALE }))
+                            .fill(if active { PEACH } else { Color32::TRANSPARENT })
+                            .stroke(Stroke::new(1., Color32::from_white_alpha(45)))
+                            .min_size(vec2(43., 32.));
+                    ui.spacing_mut().button_padding = vec2(8., 5.);
+                    if ui.add(button).on_hover_text(hint).clicked() && !active {
+                        app.change_language(choice);
+                        ui.ctx().request_repaint();
+                    }
+                }
+            });
+        });
         let dark = ui.visuals().dark_mode;
         let text = if dark {
-            "\u{e706}   Tema terang"
+            lang.pick("\u{e706}   Tema terang", "\u{e706}   Light mode")
         } else {
-            "\u{e708}   Tema gelap"
+            lang.pick("\u{e708}   Tema gelap", "\u{e708}   Dark mode")
         };
         if ui
             .add(

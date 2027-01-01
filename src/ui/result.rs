@@ -6,40 +6,50 @@ use blendrift::{
 use egui_extras::{Column, TableBuilder};
 use egui_plot::{Bar, BarChart, Plot};
 
-fn name(p: Parameter) -> &'static str {
+fn name(lang: Language, p: Parameter) -> &'static str {
     match p {
         Parameter::Al => "Al₂O₃",
         Parameter::Si => "R-SiO₂",
         Parameter::Fe => "Fe₂O₃",
-        Parameter::Water => "Air",
+        Parameter::Water => lang.pick("Air", "Moisture"),
     }
 }
 
-fn gap_text(p: Parameter, gap: f64) -> String {
+fn gap_text(lang: Language, p: Parameter, gap: f64) -> String {
     let direction = if p == Parameter::Al {
-        "kurang"
+        lang.pick("kurang", "below minimum by")
     } else {
-        "berlebih"
+        lang.pick("berlebih", "above maximum by")
     };
     let digits = quality_decimals(gap);
-    format!("{} {direction} {gap:.digits$} poin persen", name(p))
+    format!(
+        "{} {direction} {gap:.digits$} {}",
+        name(lang, p),
+        lang.pick("poin persen", "percentage points")
+    )
 }
 
-pub fn explain(error: Error) -> String {
+pub fn explain(error: Error, lang: Language) -> String {
     match error {
         Error::Infeasible(gaps) => {
             let details = gaps
                 .into_iter()
-                .map(|(p, v)| gap_text(p, v))
+                .map(|(p, v)| gap_text(lang, p, v))
                 .collect::<Vec<_>>()
                 .join(", ");
-            format!("Target tidak tercapai. Salah satu kompromi terdekat: {details}.")
+            format!(
+                "{} {details}.",
+                lang.pick(
+                    "Target tidak tercapai. Salah satu kompromi terdekat:",
+                    "Target not met. One close alternative:"
+                )
+            )
         }
-        _ => error.to_string(),
+        _ => lang.domain_error(&error),
     }
 }
 
-fn quality_bar(ui: &mut Ui, value: f64, limit: Option<f64>, failed: bool) {
+fn quality_bar(ui: &mut Ui, lang: Language, value: f64, limit: Option<f64>, failed: bool) {
     let (rect, response) = ui.allocate_exact_size(vec2(130., 20.), Sense::hover());
     let track = Rect::from_center_size(rect.center(), vec2(rect.width(), 8.));
     let x = |percent: f64| track.left() + track.width() * (percent / 100.) as f32;
@@ -69,12 +79,13 @@ fn quality_bar(ui: &mut Ui, value: f64, limit: Option<f64>, failed: bool) {
             Stroke::new(2., ui.visuals().text_color()),
         );
     }
-    response.on_hover_text(
+    response.on_hover_text(lang.pick(
         "Batang menunjukkan kadar pada skala 0–100%. Garis menandai batas efektif jika diisi.",
-    );
+        "The bar shows the grade from 0 to 100%. The line marks the effective limit, if set.",
+    ));
 }
 
-fn quality(ui: &mut Ui, t: &Target, b: &BlendResult) {
+fn quality(ui: &mut Ui, lang: Language, t: &Target, b: &BlendResult) {
     let q = b.quality;
     let gaps = domain::gaps(t, q);
     Grid::new("mutu")
@@ -83,9 +94,9 @@ fn quality(ui: &mut Ui, t: &Target, b: &BlendResult) {
         .show(ui, |ui| {
             for heading in [
                 "Parameter",
-                "Hasil",
-                "Kadar (0–100%)",
-                "Batas dipakai",
+                lang.pick("Hasil", "Result"),
+                lang.pick("Kadar (0–100%)", "Grade (0–100%)"),
+                lang.pick("Batas dipakai", "Effective limit"),
                 "Status",
             ] {
                 ui.label(bold(heading, 14.));
@@ -97,7 +108,7 @@ fn quality(ui: &mut Ui, t: &Target, b: &BlendResult) {
                 (Parameter::Fe, q.fe),
                 (Parameter::Water, q.water),
             ] {
-                ui.label(name(p));
+                ui.label(name(lang, p));
                 let gap = gaps.iter().find(|(param, _)| *param == p);
                 let digits = gap.map_or(2, |(_, v)| quality_decimals(*v));
                 ui.label(format!("{value:.digits$}%"));
@@ -105,38 +116,42 @@ fn quality(ui: &mut Ui, t: &Target, b: &BlendResult) {
                     .limits()
                     .find(|(param, _)| *param == p)
                     .map(|(_, value)| value);
-                quality_bar(ui, value, limit, gap.is_some());
+                quality_bar(ui, lang, value, limit, gap.is_some());
                 if let Some(limit) = limit {
                     let op = if p == Parameter::Al { "≥" } else { "≤" };
                     ui.label(format!("{op} {limit:.digits$}%"));
                     ui.label(if gap.is_some() {
-                        "⚠ Tidak lolos"
+                        lang.pick("⚠ Tidak lolos", "⚠ Fail")
                     } else {
-                        "✓ Lolos"
+                        lang.pick("✓ Lolos", "✓ Pass")
                     });
                 } else {
                     ui.label("—");
-                    ui.weak("Tanpa batas");
+                    ui.weak(lang.pick("Tanpa batas", "No limit"));
                 }
                 ui.end_row();
             }
         });
     for (p, gap) in gaps {
-        ui.label(gap_text(p, gap));
+        ui.label(gap_text(lang, p, gap));
     }
 }
 
 pub fn show(ui: &mut Ui, app: &mut App) {
+    let lang = app.lang;
     let Some(out) = &app.output else {
         return;
     };
     if app.stale {
         title(
             ui,
-            "⚠  Hasil kedaluwarsa",
-            "Data atau target berubah. Hitung ulang untuk melihat hasil terbaru.",
+            lang.pick("⚠  Hasil kedaluwarsa", "⚠  Outdated results"),
+            lang.pick(
+                "Data atau target berubah. Hitung ulang untuk melihat hasil terbaru.",
+                "Data or targets changed. Recalculate to see updated results.",
+            ),
         );
-        if primary(ui, "Kembali").clicked() {
+        if primary(ui, lang.pick("Kembali", "Back")).clicked() {
             app.page = if app.piles.is_empty() {
                 Page::Data
             } else {
@@ -146,13 +161,21 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         return;
     }
     ui.horizontal(|ui| {
-        ui.label(bold("Hasil campuran", 30.));
+        ui.label(bold(lang.pick("Hasil campuran", "Blend results"), 30.));
         if out.trips.is_some() {
-            ui.selectable_value(&mut app.show_trips, false, "Optimasi");
-            ui.selectable_value(&mut app.show_trips, true, "Daftar muat");
+            ui.selectable_value(
+                &mut app.show_trips,
+                false,
+                lang.pick("Optimasi", "Optimization"),
+            );
+            ui.selectable_value(
+                &mut app.show_trips,
+                true,
+                lang.pick("Daftar muat", "Loading plan"),
+            );
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if file_button(ui, "Ekspor Excel", false, true).clicked()
+            if file_button(ui, lang.pick("Ekspor Excel", "Export Excel"), false, true).clicked()
                 && let Some(mut path) = rfd::FileDialog::new()
                     .add_filter("Excel", &["xlsx"])
                     .set_file_name("Blendrift.xlsx")
@@ -161,10 +184,16 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 if path.extension().is_none() {
                     path.set_extension("xlsx");
                 }
-                app.export_notice = Some(match blendrift::io::export(&path, &app.piles, out) {
-                    Ok(()) => format!("✓  Laporan disimpan di {}", path.display()),
-                    Err(e) => format!("⚠  {e}"),
-                });
+                app.export_notice = Some(
+                    match blendrift::io::export_in(&path, &app.piles, out, lang) {
+                        Ok(()) => format!(
+                            "✓  {} {}",
+                            lang.pick("Laporan disimpan di", "Report saved to"),
+                            path.display()
+                        ),
+                        Err(e) => format!("⚠  {}", lang.export_error(&e)),
+                    },
+                );
             }
         });
     });
@@ -174,52 +203,68 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let plan = match &out.trips {
         Some(Ok(plan)) if app.show_trips => Some(plan),
         Some(Err(e)) if app.show_trips => {
-            ui.label(format!("⚠  Daftar muat tidak tersedia. {e}"));
+            ui.label(format!(
+                "⚠  {} {}",
+                lang.pick("Daftar muat tidak tersedia.", "Loading plan unavailable."),
+                lang.domain_error(e)
+            ));
             return;
         }
         _ => None,
     };
     let b = plan.map_or(&out.blend, |p| &p.blend);
     let status = match plan {
-        Some(p) if !p.passed => "⚠  TIDAK LOLOS MUTU",
-        Some(_) => "✓  LOLOS MUTU",
-        None => "✓  LOLOS SEMUA TARGET",
+        Some(p) if !p.passed => lang.pick("⚠  TIDAK LOLOS MUTU", "⚠  QUALITY CHECK FAILED"),
+        Some(_) => lang.pick("✓  LOLOS MUTU", "✓  QUALITY CHECK PASSED"),
+        None => lang.pick("✓  LOLOS SEMUA TARGET", "✓  ALL TARGETS MET"),
     };
     ui.horizontal(|ui| {
         ui.label(bold(status, 15.));
         ui.separator();
         ui.label(format!(
-            "{:.2} t basah    ·    {:.2} t kering",
-            b.wet_t, b.dry_t
+            "{:.2} t {}    ·    {:.2} t {}",
+            b.wet_t,
+            lang.pick("basah", "wet"),
+            b.dry_t,
+            lang.pick("kering", "dry")
         ));
     });
     if let Some(p) = plan {
+        let trips = p.counts.iter().sum::<u64>();
         ui.label(format!(
-            "{} rit   ·   Selisih {:+.2} t dari target {:.2} t",
-            p.counts.iter().sum::<u64>(),
+            "{trips} {}   ·   {} {:+.2} t {} {:.2} t",
+            lang.pick("rit", if trips == 1 { "trip" } else { "trips" }),
+            lang.pick("Selisih", "Difference"),
             p.delta_t,
+            lang.pick("dari target", "from target"),
             out.target.wet_t
         ));
         if !p.passed {
-            ui.label("⚠  Jangan gunakan daftar muat ini. Ubah kapasitas atau target.");
+            ui.label(lang.pick(
+                "⚠  Jangan gunakan daftar muat ini. Ubah kapasitas atau target.",
+                "⚠  Do not use this loading plan. Change the truck capacity or target.",
+            ));
         }
     }
     card(ui).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        quality(ui, &out.target, b);
+        quality(ui, lang, &out.target, b);
     });
     ui.add_space(4.);
-    ui.label(bold("Porsi stockpile (%)", 17.));
+    ui.label(bold(
+        lang.pick("Porsi stockpile (%)", "Stockpile share (%)"),
+        17.,
+    ));
     card(ui).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_top(|ui| {
-            chart(ui, &app.piles, b);
-            ui.vertical(|ui| allocation(ui, &app.piles, b, plan));
+            chart(ui, lang, &app.piles, b);
+            ui.vertical(|ui| allocation(ui, lang, &app.piles, b, plan));
         });
     });
 }
 
-fn chart(ui: &mut Ui, piles: &[domain::Stockpile], b: &BlendResult) {
+fn chart(ui: &mut Ui, lang: Language, piles: &[domain::Stockpile], b: &BlendResult) {
     let color = if ui.visuals().dark_mode {
         PEACH
     } else {
@@ -264,12 +309,13 @@ fn chart(ui: &mut Ui, piles: &[domain::Stockpile], b: &BlendResult) {
                 .map_or_else(String::new, |p| p.id.clone())
         })
         .show(ui, |plot| {
-            plot.bar_chart(BarChart::new("Porsi (%)", bars).color(color))
+            plot.bar_chart(BarChart::new(lang.pick("Porsi (%)", "Share (%)"), bars).color(color))
         });
 }
 
 fn allocation(
     ui: &mut Ui,
+    lang: Language,
     piles: &[domain::Stockpile],
     b: &BlendResult,
     plan: Option<&domain::TripPlan>,
@@ -288,7 +334,12 @@ fn allocation(
                     ui.label(bold("Stockpile", 14.));
                 });
             });
-            for label in ["Basah (t)", "Kering (t)", "Porsi (%)", "Rit"] {
+            for label in [
+                lang.pick("Basah (t)", "Wet (t)"),
+                lang.pick("Kering (t)", "Dry (t)"),
+                lang.pick("Porsi (%)", "Share (%)"),
+                lang.pick("Rit", "Trips"),
+            ] {
                 row.col(|ui| {
                     ui.label(bold(label, 14.));
                 });

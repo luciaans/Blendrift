@@ -23,6 +23,7 @@ pub enum Page {
 
 #[derive(Default)]
 pub struct App {
+    pub lang: blendrift::Language,
     pub logo: Option<egui::TextureHandle>,
     pub page: Page,
     pub piles: Vec<Stockpile>,
@@ -40,6 +41,30 @@ pub struct App {
 }
 
 impl App {
+    fn preference_dir() -> Option<std::path::PathBuf> {
+        std::env::var_os("LOCALAPPDATA").map(|root| Path::new(&root).join("Blendrift"))
+    }
+
+    pub fn preferred_language() -> blendrift::Language {
+        match Self::preference_dir()
+            .and_then(|dir| std::fs::read_to_string(dir.join("language.txt")).ok())
+            .as_deref()
+        {
+            Some("en") => blendrift::Language::En,
+            _ => blendrift::Language::Id,
+        }
+    }
+
+    pub fn change_language(&mut self, lang: blendrift::Language) {
+        self.lang = lang;
+        self.notice = None;
+        self.project_notice = None;
+        self.export_notice = None;
+        if self.error.is_some() {
+            self.error = self.solve().err();
+        }
+    }
+
     pub fn invalidate(&mut self) {
         self.project_notice = None;
         self.stale = self.output.is_some();
@@ -63,7 +88,7 @@ impl App {
                     self.invalidate();
                     self.piles.clear();
                 }
-                self.notice = Some(format!("⚠  {filename} · {e}"));
+                self.notice = Some(format!("⚠  {filename} · {}", self.lang.import_error(&e)));
             }
         }
     }
@@ -71,8 +96,14 @@ impl App {
     pub fn confirm_discard(&self) -> bool {
         !self.dirty
             || rfd::MessageDialog::new()
-                .set_title("Perubahan belum disimpan")
-                .set_description("Lanjutkan dan buang perubahan yang belum disimpan?")
+                .set_title(
+                    self.lang
+                        .pick("Perubahan belum disimpan", "Unsaved changes"),
+                )
+                .set_description(self.lang.pick(
+                    "Lanjutkan dan buang perubahan yang belum disimpan?",
+                    "Discard unsaved changes and continue?",
+                ))
                 .set_buttons(rfd::MessageButtons::YesNo)
                 .show()
                 == rfd::MessageDialogResult::Yes
@@ -84,12 +115,21 @@ impl App {
             .extension()
             .is_some_and(|s| s.eq_ignore_ascii_case("blendrift"))
         {
-            return Err("Gunakan ekstensi .blendrift".into());
+            return Err(self
+                .lang
+                .pick(
+                    "Gunakan ekstensi .blendrift",
+                    "Use the .blendrift extension.",
+                )
+                .into());
         }
         if self.piles.is_empty() {
-            return Err("Impor data terlebih dahulu.".into());
+            return Err(self
+                .lang
+                .pick("Impor data terlebih dahulu.", "Import data first.")
+                .into());
         }
-        domain::validate(&self.piles).map_err(|e| e.to_string())?;
+        domain::validate(&self.piles).map_err(|e| self.lang.domain_error(&e))?;
         let bytes = serde_json::to_vec_pretty(&Project {
             version: 1,
             piles: self.piles.clone(),
@@ -98,15 +138,28 @@ impl App {
         .map_err(|e| e.to_string())?;
         let mut file = std::fs::File::create_new(path).map_err(|e| {
             if e.kind() == std::io::ErrorKind::AlreadyExists {
-                "Nama proyek sudah dipakai. Pilih nama baru.".to_string()
+                self.lang
+                    .pick(
+                        "Nama proyek sudah dipakai. Pilih nama baru.",
+                        "Project already exists. Choose another name.",
+                    )
+                    .to_string()
             } else {
-                format!("Gagal membuat proyek. {e}")
+                format!(
+                    "{} {e}",
+                    self.lang
+                        .pick("Gagal membuat proyek.", "Could not create project.")
+                )
             }
         })?;
         if let Err(e) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
             drop(file);
             let _ = std::fs::remove_file(path);
-            return Err(format!("Gagal menyimpan proyek. {e}"));
+            return Err(format!(
+                "{} {e}",
+                self.lang
+                    .pick("Gagal menyimpan proyek.", "Could not save project.")
+            ));
         }
         self.dirty = false;
         self.notice = None;
@@ -114,14 +167,31 @@ impl App {
     }
 
     pub fn open_project(&mut self, path: &Path) -> Result<(), String> {
-        let bytes = std::fs::read(path).map_err(|e| format!("Gagal membaca proyek. {e}"))?;
-        let project: Project =
-            serde_json::from_slice(&bytes).map_err(|_| "Berkas proyek tidak valid atau rusak.")?;
+        let bytes = std::fs::read(path).map_err(|e| {
+            format!(
+                "{} {e}",
+                self.lang
+                    .pick("Gagal membaca proyek.", "Could not read project.")
+            )
+        })?;
+        let project: Project = serde_json::from_slice(&bytes).map_err(|_| {
+            self.lang.pick(
+                "Berkas proyek tidak valid atau rusak.",
+                "Invalid or damaged project file.",
+            )
+        })?;
         if project.version != 1 || project.piles.is_empty() {
-            return Err("Versi proyek tidak didukung atau data kosong.".into());
+            return Err(self
+                .lang
+                .pick(
+                    "Versi proyek tidak didukung atau data kosong.",
+                    "Unsupported project version or empty data.",
+                )
+                .into());
         }
-        domain::validate(&project.piles).map_err(|e| e.to_string())?;
+        domain::validate(&project.piles).map_err(|e| self.lang.domain_error(&e))?;
         *self = Self {
+            lang: self.lang,
             logo: self.logo.take(),
             filename: path
                 .file_name()
@@ -149,8 +219,9 @@ impl App {
     }
 
     fn solve(&self) -> Result<Output, String> {
-        let (target, capacity) = self.form.parse()?;
-        let blend = domain::optimize(&self.piles, &target).map_err(ui::result::explain)?;
+        let (target, capacity) = self.form.parse(self.lang)?;
+        let blend = domain::optimize(&self.piles, &target)
+            .map_err(|e| ui::result::explain(e, self.lang))?;
         let trips = capacity.map(|c| domain::trips(&self.piles, &target, &blend.amounts, c));
         Ok(Output {
             target,
@@ -167,7 +238,24 @@ impl eframe::App for App {
             ui.ctx()
                 .send_viewport_cmd(egui::ViewportCommand::CancelClose);
         }
+        let previous = self.lang;
         ui::draw(ui, self);
+        if previous != self.lang
+            && let Some(dir) = Self::preference_dir()
+        {
+            let saved = std::fs::create_dir_all(&dir)
+                .and_then(|_| std::fs::write(dir.join("language.txt"), self.lang.pick("id", "en")));
+            if saved.is_err() {
+                self.project_notice = Some(
+                    self.lang
+                        .pick(
+                            "⚠  Bahasa hanya berlaku untuk sesi ini.",
+                            "⚠  Language preference applies to this session only.",
+                        )
+                        .into(),
+                );
+            }
+        }
     }
 }
 
@@ -266,6 +354,92 @@ mod tests {
     }
 
     #[test]
+    fn bahasa_proyek_dan_validasi() -> Result<(), String> {
+        let mut app = App::default();
+        app.change_language(blendrift::Language::En);
+        app.open_project(Path::new("contoh/Sandai.blendrift"))?;
+        assert_eq!(app.lang, blendrift::Language::En);
+        app.form.wet = "bad".into();
+        app.calculate();
+        assert!(
+            app.error
+                .as_deref()
+                .is_some_and(|e| e.contains("Tonnage must be a number"))
+        );
+        app.change_language(blendrift::Language::Id);
+        assert!(
+            app.error
+                .as_deref()
+                .is_some_and(|e| e.contains("Tonase harus berupa angka"))
+        );
+        assert_eq!(app.form.wet, "bad");
+        Ok(())
+    }
+
+    #[test]
+    fn switch_bahasa_mempertahankan_hasil() {
+        use blendrift::Language;
+        use egui::{Event, Modifiers, PointerButton, Shape};
+        let mut app = example();
+        app.form.truck = "30".into();
+        app.calculate();
+        let ctx = egui::Context::default();
+        ui::configure(&ctx);
+        let render = |app: &mut App, events| {
+            let mut out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1100., 700.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| ui::draw(ui, app),
+            );
+            out.textures_delta.clear();
+            out.shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    Shape::Text(t) => {
+                        Some((t.galley.text().to_owned(), t.pos + egui::vec2(5., 5.)))
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        for (code, lang, heading) in [
+            ("EN", Language::En, "Blend results"),
+            ("ID", Language::Id, "Hasil campuran"),
+        ] {
+            let labels = render(&mut app, vec![]);
+            let Some((_, pos)) = labels.iter().find(|(s, _)| s == code) else {
+                panic!("Missing {code}")
+            };
+            for pressed in [true, false] {
+                render(
+                    &mut app,
+                    vec![
+                        Event::PointerMoved(*pos),
+                        Event::PointerButton {
+                            pos: *pos,
+                            button: PointerButton::Primary,
+                            pressed,
+                            modifiers: Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+            assert_eq!(app.lang, lang);
+            assert!(render(&mut app, vec![]).iter().any(|(s, _)| s == heading));
+            assert!(app.page == Page::Result && !app.stale && app.show_trips);
+            assert!(
+                matches!(&app.output, Some(Output {trips: Some(Ok(plan)),..}) if plan.counts == [16,17])
+            );
+        }
+    }
+
+    #[test]
     fn sandai_selisih_air_tetap_terlihat() {
         let mut app = App::default();
         app.load(Path::new("contoh/sandai.csv"));
@@ -312,12 +486,12 @@ mod tests {
         let mut app = example();
         for bad in ["0", "-1", "NaN", "12,5", "inf"] {
             app.form.truck = bad.into();
-            assert!(app.form.parse().is_err());
+            assert!(app.form.parse(app.lang).is_err());
         }
         app.form.truck.clear();
         app.form.margins[2] = "0.5".into();
-        assert!(app.form.parse().is_err());
+        assert!(app.form.parse(app.lang).is_err());
         app.form.limits[2] = "12".into();
-        assert!(app.form.parse().is_ok());
+        assert!(app.form.parse(app.lang).is_ok());
     }
 }

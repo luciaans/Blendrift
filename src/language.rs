@@ -1,0 +1,108 @@
+use crate::{
+    domain::Error,
+    io::{ExportError, ImportError},
+};
+
+#[derive(Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Language {
+    #[default]
+    Id,
+    En,
+}
+
+impl Language {
+    pub fn pick<'a>(self, id: &'a str, en: &'a str) -> &'a str {
+        match self {
+            Self::Id => id,
+            Self::En => en,
+        }
+    }
+
+    pub fn domain_error(self, error: &Error) -> String {
+        if self == Self::Id {
+            return error.to_string();
+        }
+        match error {
+            Error::Invalid(msg) => english(msg).into(),
+            Error::Stockpile { row, field, reason } => {
+                format!("Stockpile {row}, {field}: {}", english(reason))
+            }
+            Error::Shortage(t) => format!("Stock shortfall: {t:.2} t"),
+            Error::Solver(e) => format!("Optimization failed: {e}"),
+            Error::Infeasible(_) => "No feasible blend meets the target.".into(),
+        }
+    }
+
+    pub fn import_error(self, error: &ImportError) -> String {
+        if self == Self::Id {
+            return error.to_string();
+        }
+        match error {
+            ImportError::Format => "Select a CSV or XLSX file.".into(),
+            ImportError::Read(e) => format!("Could not read CSV: {e}"),
+            ImportError::Excel(e) => format!("Could not read XLSX: {e}"),
+            ImportError::Empty => "No stockpile data found.".into(),
+            ImportError::Cell {
+                row,
+                column,
+                reason,
+            } => format!("Row {row}, column {column}: {}", english(reason)),
+            ImportError::Domain(e) => self.domain_error(e),
+        }
+    }
+
+    pub fn export_error(self, error: &ExportError) -> String {
+        if self == Self::Id {
+            return error.to_string();
+        }
+        match error {
+            ExportError::Extension => "Choose a file name ending in .xlsx.".into(),
+            ExportError::Exists => "File already exists. Choose a different name.".into(),
+            ExportError::Mismatch => "Data and results differ. Recalculate the blend.".into(),
+            ExportError::Clock => "Invalid system time.".into(),
+            ExportError::Excel(e) => format!("Could not create Excel report: {e}"),
+            ExportError::Write(e) => format!("Could not save report: {e}"),
+        }
+    }
+}
+
+fn english(reason: &str) -> &str {
+    match reason {
+        "harus unik dan tidak kosong" => "must be unique and nonempty",
+        "harus angka hingga dan tidak negatif" => "must be a finite nonnegative number",
+        "total stok di luar rentang hitung" => "total stock is out of range",
+        "harus 0 hingga kurang dari 100" => "must be at least 0 and less than 100",
+        "harus 0–100" => "must be between 0 and 100",
+        "jumlah melebihi 100" => "sum exceeds 100",
+        "perbaiki galat sel Excel" => "fix the Excel cell error",
+        "tanggal atau waktu tidak valid untuk kolom ini" => {
+            "dates and times are invalid in this column"
+        }
+        "data CSV tidak valid, gunakan UTF-8" => "invalid CSV data, use UTF-8",
+        "gunakan koma sebagai pemisah kolom" => "use commas to separate columns",
+        "kolom wajib tidak ditemukan" => "required column missing",
+        "kolom wajib berulang" => "duplicate required column",
+        "jumlah kolom berbeda dari judul, gunakan titik untuk desimal" => {
+            "column count differs from the header, use a decimal point"
+        }
+        "angka tidak valid, gunakan titik untuk desimal" => "invalid number, use a decimal point",
+        "Jumlah alokasi dan stockpile berbeda" => "Allocation count differs from stockpile count",
+        "Alokasi di luar rentang stok" => "Allocation outside the available stock range",
+        "Tonase campuran nol atau di luar rentang hitung" => {
+            "Blend tonnage is zero or out of range"
+        }
+        "Target tonase harus positif dan hingga" => "Target tonnage must be positive and finite",
+        "Target tonase di luar rentang hitung" => "Target tonnage is out of range",
+        "Batas, margin, dan batas setelah margin harus 0–100" => {
+            "Limits, margins and adjusted limits must be between 0 and 100"
+        }
+        "Hasil solver melewati toleransi mutu" => "Solver result exceeds quality tolerance",
+        "Hasil solver melewati toleransi tonase" => "Solver result exceeds tonnage tolerance",
+        "Hasil solver melewati batas stok" => "Solver result exceeds available stock",
+        "Tonase alokasi berbeda dari target" => "Allocated tonnage differs from the target",
+        "Kapasitas truk harus positif dan hingga" => "Truck capacity must be positive and finite",
+        "Jumlah rit nol atau di luar rentang hitung" => "Trip count is zero or out of range",
+        "Stok tidak cukup untuk rit penuh" => "Not enough stock for full truckloads",
+        _ => reason,
+    }
+}
