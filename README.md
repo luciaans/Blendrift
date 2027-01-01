@@ -14,7 +14,7 @@ and export the loading plan to Excel.
 [![Rust and egui](https://img.shields.io/badge/Rust-egui-162729?style=for-the-badge&logo=rust&logoColor=FFB374)](Cargo.toml)
 [![MIT License](https://img.shields.io/badge/License-MIT-162729?style=for-the-badge)](LICENSE)
 
-**[Download for Windows x64](https://github.com/luciaans/Blendrift/releases/download/v0.1.0/Blendrift-v0.1.0-Windows-x64.zip)** · [Release notes and SHA-256](https://github.com/luciaans/Blendrift/releases/tag/v0.1.0)
+**[Download for Windows x64](https://github.com/luciaans/Blendrift/releases/download/v0.2.0/Blendrift-v0.2.0-Windows-x64.zip)** · [Release notes and SHA-256](https://github.com/luciaans/Blendrift/releases/tag/v0.2.0)
 
 [Run the example](#plan-your-first-blend) · [Prepare lab data](#prepare-lab-data) · [Compare scenarios](#compare-two-scenarios) · [Calculation method](#calculation-method) · [Build from source](#build-on-windows)
 
@@ -27,6 +27,21 @@ Extract the ZIP and open `blendrift.exe`. The portable version runs without inst
 A blend can meet every quality limit and still fall short of the requested tonnage. In the example below, 33 truckloads meet the grade requirements but deliver 990 of the requested 1,000 tonnes. Blendrift shows both results so the planner can review the difference before dispatch.
 
 ![Blendrift loading plan showing 16 trips from Stockpile A, 17 from B and a 10 tonne shortfall](docs/screenshots/loading-plan.png)
+
+## What changed in v0.2.0
+
+You can now plan against a wet or dry tonnage target, set a shipping tolerance and compare material costs. Start with the example closest to your task.
+
+| Planning question | Example | What to check |
+| --- | --- | --- |
+| How much can we ship at the required grade? | [Maximum.blendrift](samples/Maximum.blendrift) | [Compare the continuous maximum with full truckloads](#optimize-whole-trips) |
+| Will the shipment meet a dry mass contract? | [Dry.blendrift](samples/Dry.blendrift) | [Check 849 DMT against an 850 DMT target](#check-the-shipping-tolerance) |
+| How much can each stockpile supply? | [limits.csv](samples/limits.csv) | [Set minimum and maximum withdrawals](#set-stockpile-allocation-limits) |
+| Which compliant blend costs the least? | [costs.csv](samples/costs.csv) | [Compare rates per wet tonne](#minimize-the-cost-of-a-fixed-blend) |
+
+**Upgrading from v0.1.0**
+
+Extract the new ZIP into a separate folder. Existing projects open with wet targets and the new checks disabled. Keep a copy of your original project if you still use the previous application. Projects saved with new options require a compatible version of Blendrift.
 
 ## Build on Windows
 
@@ -65,7 +80,7 @@ Truck capacity is optional. Leave it blank to calculate a continuous blend only.
 
 ## Choose a wet or dry target
 
-In the development build, select **WMT** for wet metric tonnes or **DMT** for dry metric tonnes. Both modes use wet tonnes for stock, allocation limits and truck payloads. Each stockpile contributes its own dry mass. A 30 WMT load at 10% moisture supplies 27 DMT, while the same truck at 20% moisture supplies 24 DMT.
+Select **WMT** for wet metric tonnes or **DMT** for dry metric tonnes. Both modes use wet tonnes for stock, allocation limits and truck payloads. Each stockpile contributes its own dry mass. A 30 WMT load at 10% moisture supplies 27 DMT, while the same truck at 20% moisture supplies 24 DMT.
 
 Open [Dry.blendrift](samples/Dry.blendrift) and calculate the 850 DMT target. Ordinary rounding uses the wet mass of the continuous blend to estimate the number of trips and delivers 840 DMT. **Optimize whole trips** minimizes the absolute dry mass difference and delivers 849 DMT. Check the signed difference before loading. A passing grade does not guarantee the requested tonnage.
 
@@ -96,19 +111,19 @@ The truck plan delivers 990 WMT. Compare costs at equal tonnage or use cost per 
 
 ## Find the maximum wet tonnage
 
-This mode is available in the development build. Open [Maximum.blendrift](samples/Maximum.blendrift), select **Target**, and choose **Calculate maximum**. For your own data, select **Maximum tonnage** and enter the grade limits and margins. Blendrift maximizes wet mass across the available stock before rounding to truckloads.
+Open [Maximum.blendrift](samples/Maximum.blendrift), select **Target**, and choose **Calculate maximum**. For your own data, select **Maximum tonnage** and enter the grade limits and margins. Blendrift maximizes wet mass across the available stock before rounding to truckloads.
 
 With a 48% alumina minimum, the example can use 1,000 t of A and 562.5 t of B. That leaves 437.5 t of B in stock. At 30 t per truck, the rounded allocation of 33 trips from A and 19 from B yields 47.97% alumina. This loading plan fails even though the continuous blend meets the limit. The maximum applies to continuous allocations only.
 
 ### Optimize whole trips
 
-On **Target**, enter the truck capacity and select **Optimize whole trips**. In maximum mode, Blendrift searches for the largest feasible number of full loads. The example above gives 33 trips from A and 18 from B. This delivers 1,530 t and meets the 48% alumina minimum.
+On **Target**, enter the truck capacity and select **Optimize whole trips**. In maximum mode, Blendrift searches for the greatest feasible mass in the selected unit using full loads. The example above gives 33 trips from A and 18 from B. This delivers 1,530 t and meets the 48% alumina minimum.
 
-For a fixed WMT target, the solver keeps the nearest whole trip count and minimizes excess alumina. It reports an error if that count cannot meet the stock and quality limits. The integer solver has a two-second time limit. A timeout leaves feasibility unresolved. Clear the checkbox to use the original rounding method.
+For a fixed WMT target, the solver keeps the nearest whole trip count and minimizes excess alumina unless you select **Minimize cost**. It reports an error if that count cannot meet the stock and quality limits. The integer solver has a two-second time limit. A timeout leaves feasibility unresolved. Clear the checkbox to use the original rounding method.
 
 ## Prepare lab data
 
-Select **Get template** on the Data page or copy the sample below. Use a comma-separated UTF-8 CSV file or the first worksheet of an Excel `.xlsx` workbook. Keep the seven header names exactly as shown, even when using the English interface. The columns may appear in any order.
+Select **Get template** on the Data page or copy the sample below. Use a comma-separated UTF-8 CSV file or the first worksheet of an Excel `.xlsx` workbook. Keep the seven required header names exactly as shown, even when using the English interface. The columns may appear in any order.
 
 ```csv
 id,nama,tonase_basah_t,kadar_air_pct,al2o3_pct,rsio2_pct,fe2o3_pct
@@ -125,6 +140,9 @@ B,Stockpile B,1000,20,44,7,12
 | `al2o3_pct` | Alumina by dry mass | 0 to 100 |
 | `rsio2_pct` | Reactive silica by dry mass | 0 to 100 |
 | `fe2o3_pct` | Iron oxide by dry mass | 0 to 100 |
+| `min_take_t` | Optional minimum withdrawal | WMT, defaults to zero |
+| `max_take_t` | Optional maximum withdrawal | WMT, defaults to available stock |
+| `cost_per_wmt` | Optional material rate | Nonnegative amount in a common currency per WMT |
 
 Enter 12.5% as `12.5`. Use a decimal point and omit the percent sign. In Excel, use ordinary numeric cells. A percentage-formatted cell may store 12.5% as 0.125. The three oxide grades must sum to 100% or less.
 
@@ -132,11 +150,11 @@ Confirm that the laboratory reports reactive silica and that its moisture and ox
 
 ### Set stockpile allocation limits
 
-In the development build, select **Edit** on a stockpile or add the optional columns `min_take_t` and `max_take_t` to your CSV or workbook. Both values are wet tonnes per blend. A blank minimum means zero. A blank maximum allows all available stock. A positive minimum is mandatory, even if the optimizer would otherwise skip that stockpile. Set the maximum to zero to exclude a stockpile.
+Select **Edit** on a stockpile or add the optional columns `min_take_t` and `max_take_t` to your CSV or workbook. Both values are wet tonnes per blend. A blank minimum means zero. A blank maximum allows all available stock. A positive minimum is mandatory, even if the optimizer would otherwise skip that stockpile. Set the maximum to zero to exclude a stockpile.
 
 Try [limits.csv](samples/limits.csv) with the first example's targets. Stockpile A must supply 500 to 700 t and B can supply up to 600 t. The continuous blend takes 500 t from each. With 30 t trucks, A must supply at least 17 and at most 23 trips. If no whole number of loads fits the limits, Blendrift reports the conflict.
 
-The stock overview still reports physical inventory. Projects with allocation limits use format version 2 so older builds cannot silently drop the limits. Use the development build when importing a spreadsheet with these optional columns.
+The stock overview still reports physical inventory. Projects with allocation limits use format version 2 so older builds cannot silently drop the limits. Use v0.2.0 or later to ensure these columns are applied.
 
 ## Compare two scenarios
 
@@ -170,7 +188,7 @@ If stock is insufficient, Blendrift reports the missing tonnage. If the grade co
 | **History** | A local record of each successful optimization, including the source filename, stockpile data, target, allocation and available trip counts. Open **Details** to inspect a result without changing the active project. |
 | **Export Excel** | A workbook with the source data, summary, optimization and a loading plan when available and within quality and tonnage limits. The report uses the selected interface language. |
 
-History timestamps use UTC. Records persist as unencrypted JSON under `%LOCALAPPDATA%\Blendrift\history`. Anyone with access to that folder can read the saved lab data. The language preference is stored separately in `%LOCALAPPDATA%\Blendrift\language.txt`.
+History timestamps use UTC. Records persist as unencrypted JSON under `%LOCALAPPDATA%\Blendrift\history`. Anyone with access to that folder can read the saved lab data and cost rates. The language preference is stored separately in `%LOCALAPPDATA%\Blendrift\language.txt`.
 
 Blendrift leaves the imported file unchanged. Remaining stock in a report is a projection for that calculation. Confirm actual stock, truck payloads and shipment tolerances before using a plan in the field.
 
