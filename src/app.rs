@@ -497,21 +497,24 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        for (code, lang, heading) in [
-            ("EN", Language::En, "Blend results"),
-            ("ID", Language::Id, "Hasil campuran"),
+        for (code, lang, heading, dark) in [
+            ("English", Language::En, "Blend results", false),
+            ("theme", Language::En, "Blend results", true),
+            ("Bahasa Indonesia", Language::Id, "Hasil campuran", true),
+            ("theme", Language::Id, "Hasil campuran", false),
         ] {
-            let labels = render(&mut app, vec![]);
-            let Some((_, pos)) = labels.iter().find(|(s, _)| s == code) else {
+            render(&mut app, vec![]);
+            let Some(button) = ctx.read_response(egui::Id::unique(code)) else {
                 panic!("Missing {code}")
             };
+            let pos = button.rect.center();
             for pressed in [true, false] {
                 render(
                     &mut app,
                     vec![
-                        Event::PointerMoved(*pos),
+                        Event::PointerMoved(pos),
                         Event::PointerButton {
-                            pos: *pos,
+                            pos,
                             button: PointerButton::Primary,
                             pressed,
                             modifiers: Modifiers::NONE,
@@ -521,6 +524,7 @@ mod tests {
             }
             assert_eq!(app.lang, lang);
             assert!(render(&mut app, vec![]).iter().any(|(s, _)| s == heading));
+            assert_eq!(ctx.theme() == egui::Theme::Dark, dark);
             assert!(app.page == Page::Result && !app.stale && app.show_trips);
             assert!(
                 matches!(&app.output, Some(Output {trips: Some(Ok(plan)),..}) if plan.counts == [16,17])

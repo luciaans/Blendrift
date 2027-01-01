@@ -306,46 +306,114 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
                 .small()
                 .color(Color32::LIGHT_GRAY),
         );
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.;
-            ui.label(bold(lang.pick("Bahasa", "Language"), 14.).color(PALE));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                for (choice, code, hint) in [
-                    (Language::En, "EN", "English"),
-                    (Language::Id, "ID", "Bahasa Indonesia"),
-                ] {
-                    let active = lang == choice;
-                    let button =
-                        Button::new(bold(code, 14.).color(if active { INK } else { PALE }))
-                            .fill(if active { PEACH } else { Color32::TRANSPARENT })
-                            .stroke(Stroke::new(1., Color32::from_white_alpha(45)))
-                            .min_size(vec2(43., 32.));
-                    ui.spacing_mut().button_padding = vec2(8., 5.);
-                    if ui.add(button).on_hover_text(hint).clicked() && !active {
-                        app.change_language(choice);
-                        ui.ctx().request_repaint();
-                    }
-                }
-            });
-        });
-        let dark = ui.visuals().dark_mode;
-        let text = if dark {
-            lang.pick("\u{e706}   Tema terang", "\u{e706}   Light mode")
-        } else {
-            lang.pick("\u{e708}   Tema gelap", "\u{e708}   Dark mode")
-        };
-        if ui
-            .add(
-                Button::new(text)
-                    .stroke(Stroke::new(1., Color32::from_white_alpha(45)))
-                    .min_size(vec2(ui.available_width(), 40.)),
-            )
-            .clicked()
-        {
-            ui.ctx()
-                .set_theme(if dark { Theme::Light } else { Theme::Dark });
-        }
+        ui.add_space(9.);
+        ui.horizontal(|ui| preferences(ui, app));
     });
+}
+
+fn flag(ui: &Ui, center: Pos2, language: Language, muted: bool) {
+    let rect = Rect::from_center_size(center, vec2(22., 14.));
+    let mut p = ui.painter().with_clip_rect(rect);
+    if muted {
+        p.set_opacity(0.5);
+    }
+    let red = Color32::from_rgb(212, 27, 49);
+    if language == Language::Id {
+        p.rect_filled(rect, 2, Color32::WHITE);
+        p.with_clip_rect(rect.with_max_y(center.y))
+            .rect_filled(rect, 2, red);
+    } else {
+        p.rect_filled(rect, 2, Color32::from_rgb(12, 45, 105));
+        for (color, diagonal, cross) in [(Color32::WHITE, 3., 5.), (red, 1.3, 3.)] {
+            for line in [
+                [rect.left_top(), rect.right_bottom()],
+                [rect.left_bottom(), rect.right_top()],
+            ] {
+                p.line_segment(line, Stroke::new(diagonal, color));
+            }
+            p.hline(rect.x_range(), center.y, Stroke::new(cross, color));
+            p.vline(center.x, rect.y_range(), Stroke::new(cross, color));
+        }
+    }
+}
+
+fn preferences(ui: &mut Ui, app: &mut App) {
+    let fill = Color32::from_rgb(39, 57, 59);
+    let edge = Stroke::new(1., Color32::from_white_alpha(45));
+    let (track, _) = ui.allocate_exact_size(vec2(88., 40.), Sense::hover());
+    ui.painter().rect(track, 20, fill, edge, StrokeKind::Inside);
+    for (choice, label, rect) in [
+        (
+            Language::Id,
+            "Bahasa Indonesia",
+            track.with_max_x(track.center().x),
+        ),
+        (Language::En, "English", track.with_min_x(track.center().x)),
+    ] {
+        let active = app.lang == choice;
+        let response = ui
+            .interact(rect, Id::unique(label), Sense::click())
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(label);
+        response.widget_info(|| WidgetInfo::selected(Role::RadioButton, true, active, label));
+        let highlight = response.hovered() || response.has_focus();
+        if active || highlight {
+            ui.painter().rect(
+                rect.shrink(3.),
+                17,
+                if active {
+                    PALE
+                } else {
+                    Color32::from_white_alpha(25)
+                },
+                if highlight {
+                    Stroke::new(1.5, PEACH)
+                } else {
+                    Stroke::NONE
+                },
+                StrokeKind::Inside,
+            );
+        }
+        flag(ui, rect.center(), choice, !active && !highlight);
+        if response.clicked() && !active {
+            app.change_language(choice);
+            ui.ctx().request_repaint();
+        }
+    }
+    let dark = ui.visuals().dark_mode;
+    let (icon, hint) = if dark {
+        ("\u{e706}", app.lang.pick("Tema terang", "Light mode"))
+    } else {
+        ("\u{e708}", app.lang.pick("Tema gelap", "Dark mode"))
+    };
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(40.), Sense::hover());
+    let response = ui
+        .interact(rect, Id::unique("theme"), Sense::click())
+        .on_hover_cursor(CursorIcon::PointingHand)
+        .on_hover_text(hint);
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, hint));
+    let highlight = response.hovered() || response.has_focus();
+    ui.painter().circle(
+        rect.center(),
+        19.5,
+        fill,
+        if highlight {
+            Stroke::new(1., PEACH)
+        } else {
+            edge
+        },
+    );
+    ui.painter().text(
+        rect.center(),
+        Align2::CENTER_CENTER,
+        icon,
+        FontId::proportional(18.),
+        if highlight { PEACH } else { PALE },
+    );
+    if response.clicked() {
+        ui.ctx()
+            .set_theme(if dark { Theme::Light } else { Theme::Dark });
+    }
 }
 
 pub fn draw(ui: &mut Ui, app: &mut App) {
