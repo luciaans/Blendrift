@@ -89,6 +89,17 @@ fn laporan_maksimum_sebelum_rit() -> TestResult {
     assert_eq!(sheet[(3, 1)], 1562.5);
     assert_eq!(sheet[(3, 5)], 1560.);
     assert_eq!(sheet[(21, 0)], "Maximum tonnage");
+    let optimal = Output {
+        trips: Some(domain::integer_trips(&piles, &target, 30., true)),
+        ..out
+    };
+    let optimized = Report(report.0.with_extension("integer.xlsx"));
+    blendrift::io::export_in(&optimized.0, &piles, &optimal, blendrift::Language::En)?;
+    let mut book: Xlsx<_> = open_workbook(&optimized.0)?;
+    let summary = book.worksheet_range("Summary")?;
+    assert_eq!(summary[(13, 0)], "Optimal trips");
+    assert_eq!(summary[(13, 1)], 1530.);
+    assert_eq!(book.worksheet_range("Loading plan")?[(2, 5)], 18.);
     Ok(())
 }
 

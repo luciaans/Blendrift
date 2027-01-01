@@ -32,7 +32,7 @@ pub(super) fn show(ui: &mut Ui, lang: Language, piles: &[Stockpile], a: &Output,
         ));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.weak(if plans.is_some() {
-                lang.pick("Setelah pembulatan rit", "After trip rounding")
+                lang.pick("Daftar muat", "Loading plans")
             } else {
                 lang.pick("Optimasi", "Optimization")
             });
@@ -90,6 +90,22 @@ pub(super) fn show(ui: &mut Ui, lang: Language, piles: &[Stockpile], a: &Output,
                     });
                 }
                 ui.end_row();
+                if let Some((pa, pb)) = plans {
+                    let method = |p: &domain::TripPlan| {
+                        if p.optimized {
+                            lang.pick("Optimasi rit", "Optimized trips")
+                        } else {
+                            lang.pick("Pembulatan", "Rounding")
+                        }
+                    };
+                    row(
+                        ui,
+                        lang.pick("Metode rit", "Trip method"),
+                        method(pa).into(),
+                        method(pb).into(),
+                        "—".into(),
+                    );
+                }
                 let num = |v: Option<f64>| v.map_or_else(|| "—".into(), |n| format!("{n:.2}"));
                 let mut metric = |label: &str, left: Option<f64>, right: Option<f64>| {
                     row(

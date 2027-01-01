@@ -70,6 +70,74 @@ fn maksimum_tanpa_campuran_dan_stok_kecil() -> TestResult {
 }
 
 #[test]
+fn rit_utuh_maksimum_dan_target_tetap() -> TestResult {
+    let p = data()?;
+    let mut t = target();
+    let fixed = integer_trips(&p, &t, 30., false)?;
+    assert_eq!(fixed.counts, [16, 17]);
+    assert_eq!(fixed.delta_t, -10.);
+    t.al_min = 48.;
+    t.wet_t = maximum(&p, &t)?.wet_t;
+    assert!(integer_trips(&p, &t, 30., false).is_err());
+    let plan = integer_trips(&p, &t, 30., true)?;
+    assert!(plan.passed && plan.optimized);
+    assert_eq!(plan.counts, [33, 18]);
+    assert_eq!(plan.blend.wet_t, 1530.);
+    assert_eq!(plan.delta_t, -32.5);
+    assert!(restore_integer_trips(&p, &t, 30., true, vec![33, 19]).is_err());
+    assert!(restore_integer_trips(&p, &t, 30., true, vec![34, 17]).is_err());
+    assert!(integer_trips(&p, &t, 2000., true).is_err());
+    Ok(())
+}
+
+#[test]
+fn rit_utuh_desimal() -> TestResult {
+    let mut p = data()?;
+    p[0].tonase_basah_t = 0.3;
+    p[1].tonase_basah_t = 0.09;
+    let t = Target {
+        wet_t: 0.3,
+        ..target()
+    };
+    let plan = integer_trips(&p, &t, 0.1, true)?;
+    assert_eq!(plan.counts, [3, 0]);
+    assert_eq!(plan.blend.wet_t, 0.3);
+    Ok(())
+}
+
+#[test]
+fn rit_utuh_sandai_sesuai_enumerasi() -> TestResult {
+    let p = blendrift::io::import("samples/sandai.csv")?;
+    let t = Target {
+        wet_t: 2100.,
+        al_min: 50.,
+        si_max: 5.5,
+        water_max: Some(15.),
+        ..target()
+    };
+    let plan = integer_trips(&p, &t, 30., false)?;
+    assert_eq!(plan.counts.iter().sum::<u64>(), 70);
+    assert!(plan.passed);
+    let mut best = f64::INFINITY;
+    for a in 0..=70 {
+        for b in 0..=70 - a {
+            let loads = [a, b, 70 - a - b].map(|v| v as f64 * 30.);
+            if let Ok(r) = blend(&p, &loads)
+                && gaps(&t, r.quality).is_empty()
+            {
+                best = best.min(r.dry_t * (r.quality.al - t.al_min));
+            }
+        }
+    }
+    assert_abs_diff_eq!(
+        plan.blend.dry_t * (plan.blend.quality.al - t.al_min),
+        best,
+        epsilon = 1e-6
+    );
+    Ok(())
+}
+
+#[test]
 fn ambil_semua() -> TestResult {
     let r = blend(&data()?, &[1000., 1000.])?;
     displayed(r.quality.al, 47.18);

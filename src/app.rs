@@ -286,7 +286,14 @@ impl App {
         if maximum {
             target.wet_t = blend.wet_t;
         }
-        let trips = capacity.map(|c| domain::trips(&self.piles, &target, &blend.amounts, c));
+        let trips = match capacity {
+            Some(c) if self.form.integer_trips => {
+                let plan = domain::integer_trips(&self.piles, &target, c, maximum)
+                    .map_err(|e| self.lang.domain_error(&e))?;
+                Some(Ok(plan))
+            }
+            _ => capacity.map(|c| domain::trips(&self.piles, &target, &blend.amounts, c)),
+        };
         Ok(Output {
             maximum,
             target,
@@ -369,6 +376,23 @@ mod tests {
         assert!(app.page == Page::Compare && app.output.as_ref().is_some_and(|b| !b.maximum));
         app.restore_reference();
         assert!(app.form.maximum && app.output.as_ref().is_some_and(|a| a.maximum));
+        app.form.integer_trips = true;
+        let integer_path = dir.join("integer.blendrift");
+        app.save_project(&integer_path)?;
+        app.open_project(&integer_path)?;
+        app.calculate_and_record(Some(&dir));
+        let history = crate::history::History::load(Some(&dir));
+        assert!(
+            history
+                .entries
+                .iter()
+                .flatten()
+                .any(|e| matches!(&e.output.trips,
+            Some(Ok(p)) if p.optimized && p.passed && p.counts == [33,18]))
+        );
+        app.form.truck.clear();
+        app.calculate();
+        assert!(app.error.is_some() && app.stale);
         for file in std::fs::read_dir(&dir)? {
             std::fs::remove_file(file?.path())?;
         }

@@ -254,9 +254,9 @@ pub(super) fn details(
         ui.label(bold(
             format!(
                 "{}   {:.2} t    ·    {}   {remaining:.2} t",
-                lang.pick("Maksimum sebelum rit", "Maximum before rounding"),
+                lang.pick("Maksimum sebelum rit", "Continuous maximum"),
                 out.blend.wet_t,
-                lang.pick("Sisa stok sebelum rit", "Stock left before rounding")
+                lang.pick("Sisa stok sebelum rit", "Stock left before trips")
             ),
             16.,
         ));
@@ -280,6 +280,10 @@ pub(super) fn details(
     let b = plan.map_or(&out.blend, |p| &p.blend);
     let status = match plan {
         Some(p) if !p.passed => lang.pick("⚠  TIDAK LOLOS MUTU", "⚠  QUALITY CHECK FAILED"),
+        Some(p) if p.optimized => lang.pick(
+            "✓  RIT OPTIMAL · LOLOS MUTU",
+            "✓  OPTIMAL TRIPS · QUALITY PASSED",
+        ),
         Some(_) => lang.pick("✓  LOLOS MUTU", "✓  QUALITY CHECK PASSED"),
         None => lang.pick("✓  LOLOS SEMUA TARGET", "✓  ALL TARGETS MET"),
     };

@@ -5,6 +5,8 @@ use blendrift::domain::{Quality, Target};
 pub struct Form {
     #[serde(default)]
     pub maximum: bool,
+    #[serde(default)]
+    pub integer_trips: bool,
     pub wet: String,
     pub limits: [String; 4],
     pub margins: [String; 4],
@@ -65,6 +67,14 @@ impl Form {
             },
         };
         let truck = optional(&self.truck, lang.pick("Kapasitas truk", "Truck capacity"))?;
+        if self.integer_trips && truck.is_none() {
+            return Err(lang
+                .pick(
+                    "Isi kapasitas truk untuk optimasi rit utuh.",
+                    "Enter truck capacity to optimize whole trips.",
+                )
+                .into());
+        }
         if truck.is_some_and(|v| v <= 0.) {
             return Err(lang
                 .pick(
@@ -133,8 +143,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                     15.,
                 ));
                 cols[0].weak(lang.pick(
-                    "Maksimum dihitung sebelum pembulatan rit.",
-                    "Maximum is calculated before trip rounding.",
+                    "Maksimum awal dihitung sebelum alokasi rit.",
+                    "The initial maximum is calculated before trip allocation.",
                 ));
             } else {
                 cols[0].label(bold(lang.pick("Tonase basah (t)", "Wet tonnage (t)"), 15.));
@@ -152,12 +162,37 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             changed |= field(
                 &mut cols[1],
                 &mut f.truck,
-                lang.pick("Opsional", "Optional"),
+                if f.integer_trips {
+                    lang.pick("Wajib", "Required")
+                } else {
+                    lang.pick("Opsional", "Optional")
+                },
                 lang.pick(
                     "Kapasitas truk untuk daftar muat",
                     "Truck capacity for the loading plan",
                 ),
             );
+        });
+        ui.horizontal_wrapped(|ui| {
+            changed |= ui
+                .checkbox(
+                    &mut f.integer_trips,
+                    lang.pick("Optimasi rit utuh", "Optimize whole trips"),
+                )
+                .changed();
+            if f.integer_trips {
+                ui.weak(if f.maximum {
+                    lang.pick(
+                        "Cari rit terbanyak yang lolos mutu.",
+                        "Maximize full trips within grade limits.",
+                    )
+                } else {
+                    lang.pick(
+                        "Gunakan jumlah rit terdekat dengan target.",
+                        "Use the nearest whole trip count.",
+                    )
+                });
+            }
         });
         ui.add_space(6.);
         ui.separator();

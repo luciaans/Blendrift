@@ -93,6 +93,11 @@ fn english(reason: &str) -> &str {
         }
         "Target tonase harus positif dan hingga" => "Target tonnage must be positive and finite",
         "Target tonase di luar rentang hitung" => "Target tonnage is out of range",
+        "Tidak ada kombinasi rit utuh yang memenuhi stok dan batas mutu" => {
+            "No whole-trip allocation meets the stock and quality limits"
+        }
+        "Batas waktu optimasi rit tercapai" => "Trip optimization timed out",
+        "Jumlah rit tidak valid" => "Invalid trip count",
         "Tidak ada stok tersedia" => "No stock available",
         "Tidak ada campuran positif yang memenuhi batas mutu dan margin" => {
             "No positive tonnage meets the quality limits and margins"

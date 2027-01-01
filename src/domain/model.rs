@@ -85,6 +85,7 @@ pub struct BlendResult {
 
 #[derive(Debug)]
 pub struct TripPlan {
+    pub optimized: bool,
     pub counts: Vec<u64>,
     pub blend: BlendResult,
     pub delta_t: f64,

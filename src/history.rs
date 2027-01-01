@@ -90,7 +90,19 @@ impl Entry {
         {
             return None;
         }
-        let trips = capacity.map(|c| domain::trips(&r.piles, &target, &r.amounts, c));
+        let trips = if r.form.integer_trips {
+            let counts = r.loading.as_ref()?.0.clone();
+            Some(Ok(domain::restore_integer_trips(
+                &r.piles,
+                &target,
+                capacity?,
+                r.form.maximum,
+                counts,
+            )
+            .ok()?))
+        } else {
+            capacity.map(|c| domain::trips(&r.piles, &target, &r.amounts, c))
+        };
         let plan = trips.as_ref().and_then(|r| r.as_ref().ok());
         if plan.map(|p| (&p.counts, p.passed))
             != r.loading.as_ref().map(|(counts, passed)| (counts, *passed))

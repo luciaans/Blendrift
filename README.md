@@ -69,6 +69,12 @@ This mode is available in the development build. Open [Maximum.blendrift](sample
 
 With a 48% alumina minimum, the example can use 1,000 t of A and 562.5 t of B. That leaves 437.5 t of B in stock. At 30 t per truck, the rounded allocation of 33 trips from A and 19 from B yields 47.97% alumina. This loading plan fails even though the continuous blend meets the limit. The maximum applies to continuous allocations only.
 
+### Optimize whole trips
+
+On **Target**, enter the truck capacity and select **Optimize whole trips**. In maximum mode, Blendrift searches for the largest feasible number of full loads. The example above gives 33 trips from A and 18 from B. This delivers 1,530 t and meets the 48% alumina minimum.
+
+For a fixed target, the solver keeps the nearest whole trip count and minimizes excess alumina. It reports an error if that count cannot meet the stock and quality limits. The integer solver has a two-second time limit. A timeout leaves feasibility unresolved. Clear the checkbox to use the original rounding method.
+
 ## Prepare lab data
 
 Select **Get template** on the Data page or copy the sample below. Use a comma-separated UTF-8 CSV file or the first worksheet of an Excel `.xlsx` workbook. Keep the seven header names exactly as shown, even when using the English interface. The columns may appear in any order.

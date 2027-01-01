@@ -196,6 +196,11 @@ fn summary(
     let t = out.target;
     let plan = out.trips.as_ref().and_then(|r| r.as_ref().ok());
     let stock: f64 = piles.iter().map(|p| p.tonase_basah_t).sum();
+    let stage = if plan.is_some_and(|p| p.optimized) {
+        lang.pick("Rit optimal", "Optimal trips")
+    } else {
+        lang.pick("Setelah rit", "After rounding")
+    };
     let final_blend = plan.map_or(&out.blend, |p| &p.blend);
     let delta = final_blend.wet_t - t.wet_t;
     s.set_name(lang.pick("Ringkasan", "Summary"))?
@@ -266,7 +271,7 @@ fn summary(
         (
             4,
             if plan.is_some() {
-                lang.pick("Setelah rit (t)", "Rounded (t)")
+                lang.pick("Setelah rit (t)", "Truckloads (t)")
             } else {
                 lang.pick("Optimasi (t)", "Optimized (t)")
             },
@@ -307,7 +312,7 @@ fn summary(
             "Margin",
             lang.pick("Batas efektif", "Effective limit"),
             lang.pick("Optimasi", "Optimization"),
-            lang.pick("Setelah rit", "After rounding"),
+            stage,
             lang.pick("Jarak ke batas", "Limit difference"),
             lang.pick("Status akhir", "Final status"),
         ],
@@ -408,12 +413,7 @@ fn summary(
     )?;
     for (row, label, b, rit) in [
         (12, lang.pick("Optimasi", "Optimization"), &out.blend, None),
-        (
-            13,
-            lang.pick("Setelah rit", "After rounding"),
-            final_blend,
-            plan,
-        ),
+        (13, stage, final_blend, plan),
     ] {
         if row == 13 && rit.is_none() {
             s.set_row_height(row, 5)?;
@@ -464,17 +464,17 @@ fn summary(
             .into(),
         Some(Ok(_)) if delta.abs() <= 1e-6 => lang
             .pick(
-                "Mutu dan tonase setelah pembulatan rit memenuhi target.",
-                "Quality and tonnage meet the target after rounding to whole trips.",
+                "Mutu dan tonase setelah alokasi rit memenuhi target.",
+                "Quality and tonnage meet the target after trip allocation.",
             )
             .into(),
         Some(Ok(_)) if lang == Language::En => format!(
-            "Quality passed. Rounded tonnage is {:.2} t {} target. Check shipping tolerance before loading.",
+            "Quality passed. Loading plan tonnage is {:.2} t {} target. Check shipping tolerance before loading.",
             delta.abs(),
             if delta < 0. { "below" } else { "above" }
         ),
         Some(Ok(_)) => format!(
-            "Mutu lolos. Tonase setelah pembulatan {} {} t dari target. Periksa toleransi pengiriman sebelum memuat.",
+            "Mutu lolos. Tonase daftar muat {} {} t dari target. Periksa toleransi pengiriman sebelum memuat.",
             if delta < 0. { "kurang" } else { "lebih" },
             format!("{:.2}", delta.abs()).replace('.', ",")
         ),
@@ -499,8 +499,8 @@ fn summary(
     if out.maximum {
         s.write_string_with_format(21, 0, lang.pick("Tonase maksimum", "Maximum tonnage"), &band(21).set_bold())?
             .merge_range(21, 1, 21, 7, lang.pick(
-                "Maksimum dihitung sebelum pembulatan rit. Periksa kembali mutu dan tonase daftar muat.",
-                "The maximum is calculated before trip rounding. Check loading plan quality and tonnage separately."
+                "Maksimum dihitung sebelum alokasi rit. Periksa kembali mutu dan tonase daftar muat.",
+                "The maximum is calculated before trip allocation. Check loading plan quality and tonnage separately."
             ), &band(21).set_font_size(10).set_text_wrap())?
             .set_row_height(21, 24)?;
     }
@@ -518,7 +518,7 @@ fn summary(
         (
             20,
             lang.pick("Status akhir", "Final status"),
-            lang.pick("Penilaian memakai kadar setelah rit jika tersedia, atau hasil optimasi. Angka dinilai sebelum pembulatan tampilan.", "Status uses grades after trip rounding when available, otherwise optimized grades. Checks use unrounded values."),
+            lang.pick("Penilaian memakai kadar setelah rit jika tersedia, atau hasil optimasi. Angka dinilai sebelum pembulatan tampilan.", "Status uses grades after trip allocation when available, otherwise optimized grades. Checks use unrounded values."),
         ),
     ] {
         s.write_string_with_format(row, 0, label, &band(row).set_bold())?
@@ -666,8 +666,8 @@ fn allocation(
             row,
             8,
             lang.pick(
-                "Alokasi sebelum pembulatan rit",
-                "Allocation before trip rounding",
+                "Alokasi sebelum alokasi rit",
+                "Allocation before trip allocation",
             ),
             &info,
         )?;

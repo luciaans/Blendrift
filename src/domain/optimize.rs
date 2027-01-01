@@ -80,18 +80,7 @@ pub(super) fn solve(
         Expression::default()
     };
     for (param, limit) in target.limits() {
-        let mut violation: Expression = piles
-            .iter()
-            .zip(&x)
-            .map(|(p, &amount)| {
-                let basis = if param == Parameter::Water {
-                    1.
-                } else {
-                    1. - p.kadar_air_pct / 100.
-                };
-                amount * (basis * param.excess(p.quality(), limit))
-            })
-            .sum();
+        let mut violation = grade_expression(piles, &x, param, limit);
         if goal == Goal::Diagnose {
             let slack = vars.add(variable().min(0.));
             // Batas nol memakai satu poin persen sebagai skala.
@@ -126,4 +115,24 @@ pub(super) fn solve(
         return Err(Error::Invalid("Hasil solver melewati toleransi tonase"));
     }
     Ok(result)
+}
+
+pub(super) fn grade_expression(
+    piles: &[Stockpile],
+    x: &[good_lp::Variable],
+    param: Parameter,
+    limit: f64,
+) -> Expression {
+    piles
+        .iter()
+        .zip(x)
+        .map(|(p, &amount)| {
+            let basis = if param == Parameter::Water {
+                1.
+            } else {
+                1. - p.kadar_air_pct / 100.
+            };
+            amount * (basis * param.excess(p.quality(), limit))
+        })
+        .sum()
 }
