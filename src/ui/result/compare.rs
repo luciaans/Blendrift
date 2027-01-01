@@ -106,6 +106,27 @@ pub(super) fn show(ui: &mut Ui, lang: Language, piles: &[Stockpile], a: &Output,
                         "—".into(),
                     );
                 }
+                let mut target_metric = |label: &str, l: f64, r: f64| {
+                    row(
+                        ui,
+                        label,
+                        format!("{l:.2} {}", a.target.basis.unit()),
+                        format!("{r:.2} {}", b.target.basis.unit()),
+                        if a.target.basis == b.target.basis {
+                            format!("{} {}", delta(l, r, 2), a.target.basis.unit())
+                        } else {
+                            "—".into()
+                        },
+                    );
+                };
+                target_metric("Target", a.target.tonnes, b.target.tonnes);
+                if let Some((p, q)) = plans {
+                    target_metric(
+                        lang.pick("Selisih target", "Target variance"),
+                        p.delta_t,
+                        q.delta_t,
+                    );
+                }
                 let num = |v: Option<f64>| v.map_or_else(|| "—".into(), |n| format!("{n:.2}"));
                 let mut metric = |label: &str, left: Option<f64>, right: Option<f64>| {
                     row(
@@ -117,7 +138,6 @@ pub(super) fn show(ui: &mut Ui, lang: Language, piles: &[Stockpile], a: &Output,
                             .map_or_else(|| "—".into(), |(l, r)| delta(l, r, 2)),
                     );
                 };
-                metric("Target (t)", Some(a.target.wet_t), Some(b.target.wet_t));
                 metric(
                     lang.pick("Truk (t/rit)", "Truck (t/trip)"),
                     a.capacity,
@@ -128,13 +148,6 @@ pub(super) fn show(ui: &mut Ui, lang: Language, piles: &[Stockpile], a: &Output,
                     Some(x.wet_t),
                     Some(y.wet_t),
                 );
-                if let Some((p, q)) = plans {
-                    metric(
-                        lang.pick("Selisih target (t)", "Target variance (t)"),
-                        Some(p.delta_t),
-                        Some(q.delta_t),
-                    );
-                }
                 metric(
                     lang.pick("Kering (t)", "Dry (t)"),
                     Some(x.dry_t),

@@ -10,7 +10,8 @@ fn data() -> Result<Vec<Stockpile>, blendrift::io::ImportError> {
 
 fn target() -> Target {
     Target {
-        wet_t: 1000.,
+        basis: Basis::Wet,
+        tonnes: 1000.,
         al_min: 47.,
         si_max: 6.,
         fe_max: None,
@@ -34,7 +35,7 @@ fn maksimum_stok_dan_batas_mutu() -> TestResult {
     assert_abs_diff_eq!(result.wet_t, 1562.5, epsilon = 1e-6);
     assert_abs_diff_eq!(result.amounts[1], 562.5, epsilon = 1e-6);
     assert_abs_diff_eq!(result.quality.al, 48., epsilon = 1e-6);
-    t.wet_t = result.wet_t + 0.01;
+    t.tonnes = result.wet_t + 0.01;
     assert!(matches!(optimize(&piles, &t), Err(Error::Infeasible(_))));
     t = target();
     t.margin.al = 0.5;
@@ -77,7 +78,7 @@ fn rit_utuh_maksimum_dan_target_tetap() -> TestResult {
     assert_eq!(fixed.counts, [16, 17]);
     assert_eq!(fixed.delta_t, -10.);
     t.al_min = 48.;
-    t.wet_t = maximum(&p, &t)?.wet_t;
+    t.tonnes = maximum(&p, &t)?.wet_t;
     assert!(integer_trips(&p, &t, 30., false).is_err());
     let plan = integer_trips(&p, &t, 30., true)?;
     assert!(plan.passed && plan.optimized);
@@ -96,7 +97,7 @@ fn rit_utuh_desimal() -> TestResult {
     p[0].tonase_basah_t = 0.3;
     p[1].tonase_basah_t = 0.09;
     let t = Target {
-        wet_t: 0.3,
+        tonnes: 0.3,
         ..target()
     };
     let plan = integer_trips(&p, &t, 0.1, true)?;
@@ -109,7 +110,8 @@ fn rit_utuh_desimal() -> TestResult {
 fn rit_utuh_sandai_sesuai_enumerasi() -> TestResult {
     let p = blendrift::io::import("samples/sandai.csv")?;
     let t = Target {
-        wet_t: 2100.,
+        basis: Basis::Wet,
+        tonnes: 2100.,
         al_min: 50.,
         si_max: 5.5,
         water_max: Some(15.),
@@ -146,10 +148,10 @@ fn batas_ambil_tonase_dan_rit() -> TestResult {
     assert_eq!(maximum(&p, &t)?.amounts, [700., 600.]);
     assert_eq!(trips(&p, &t, &b.amounts, 30.)?.counts, [17, 16]);
     assert_eq!(integer_trips(&p, &t, 30., false)?.counts, [17, 16]);
-    let max = Target { wet_t: 1300., ..t };
+    let max = Target { tonnes: 1300., ..t };
     assert_eq!(integer_trips(&p, &max, 30., true)?.counts, [23, 20]);
-    assert!(optimize(&p, &Target { wet_t: 499., ..t }).is_err());
-    assert!(matches!(optimize(&p, &Target{wet_t:1400.,..t}),Err(Error::Shortage(d)) if d==100.));
+    assert!(optimize(&p, &Target { tonnes: 499., ..t }).is_err());
+    assert!(matches!(optimize(&p, &Target{tonnes:1400.,..t}),Err(Error::Shortage(d)) if d==100.));
     assert!(restore_integer_trips(&p, &t, 30., false, vec![16, 17]).is_err());
     assert!(restore_integer_trips(&p, &t, 30., false, vec![24, 9]).is_err());
     Ok(())
@@ -170,6 +172,74 @@ fn batas_ambil_terkunci_dan_stok_dikecualikan() -> TestResult {
     p[0].min_take_t = Some(0.);
     p[0].max_take_t = Some(0.);
     assert!(maximum(&p, &t).is_err());
+    Ok(())
+}
+
+#[test]
+fn dmt_tetap_dan_rit_terdekat() -> TestResult {
+    let piles = data()?;
+    let t = Target {
+        basis: Basis::Dry,
+        tonnes: 850.,
+        ..target()
+    };
+    let b = optimize(&piles, &t)?;
+    assert_abs_diff_eq!(b.dry_t, 850., epsilon = 1e-6);
+    assert_abs_diff_eq!(b.amounts[0], 425. / 0.9, epsilon = 1e-6);
+    assert_abs_diff_eq!(b.amounts[1], 425. / 0.8, epsilon = 1e-6);
+    let rounded = trips(&piles, &t, &b.amounts, 30.)?;
+    assert_eq!(rounded.counts, [16, 17]);
+    assert_eq!(rounded.delta_t, -10.);
+    // 27a + 24b is divisible by three. 849 is feasible with 19 and 14 trips.
+    let best = integer_trips(&piles, &t, 30., false)?;
+    assert!(best.passed);
+    assert_eq!(best.blend.dry_t, 849.);
+    assert_eq!(best.delta_t, -1.);
+    assert_eq!(
+        best.blend.wet_t,
+        best.counts.iter().sum::<u64>() as f64 * 30.
+    );
+    Ok(())
+}
+
+#[test]
+fn dmt_maksimum_stok_dan_batas() -> TestResult {
+    let piles = data()?;
+    let t = Target {
+        basis: Basis::Dry,
+        tonnes: 1800.,
+        al_min: 48.,
+        ..target()
+    };
+    assert!(matches!(optimize(&piles,&t),Err(Error::Shortage(d)) if d==100.));
+    let b = maximum(&piles, &t)?;
+    assert_abs_diff_eq!(b.dry_t, 1350., epsilon = 1e-6);
+    assert_abs_diff_eq!(b.wet_t, 1562.5, epsilon = 1e-6);
+    let t = Target {
+        tonnes: b.dry_t,
+        ..t
+    };
+    let best = integer_trips(&piles, &t, 30., true)?;
+    assert_eq!(best.counts, [33, 18]);
+    assert_eq!(best.blend.dry_t, 1323.);
+    assert_eq!(best.delta_t, -27.);
+    assert!(
+        restore_integer_trips(
+            &piles,
+            &Target { tonnes: 1320., ..t },
+            30.,
+            true,
+            vec![33, 18]
+        )
+        .is_err()
+    );
+    let limited = blendrift::io::import("samples/limits.csv")?;
+    assert!(optimize(&limited, &Target { tonnes: 449., ..t }).is_err());
+    assert_abs_diff_eq!(
+        maximum(&limited, &Target { al_min: 47., ..t })?.dry_t,
+        1110.,
+        epsilon = 1e-6
+    );
     Ok(())
 }
 
@@ -223,7 +293,7 @@ fn al_mustahil() -> TestResult {
 #[test]
 fn stok_kurang() -> TestResult {
     let t = Target {
-        wet_t: 2500.,
+        tonnes: 2500.,
         ..target()
     };
     assert!(matches!(optimize(&data()?, &t), Err(Error::Shortage(500.))));
@@ -236,13 +306,16 @@ fn stok_desimal_dan_toleransi() -> TestResult {
     piles[0].tonase_basah_t = 0.7;
     piles[1].tonase_basah_t = 0.1;
     for wet_t in [0.8, 0.8000005] {
-        let t = Target { wet_t, ..target() };
+        let t = Target {
+            tonnes: wet_t,
+            ..target()
+        };
         let result = optimize(&piles, &t)?;
         assert_abs_diff_eq!(result.wet_t, wet_t, epsilon = 1e-6);
         assert!(result.amounts[0] <= 0.7 && result.amounts[1] <= 0.1);
     }
     let t = Target {
-        wet_t: 0.800002,
+        tonnes: 0.800002,
         ..target()
     };
     let Err(Error::Shortage(missing)) = optimize(&piles, &t) else {
@@ -250,7 +323,7 @@ fn stok_desimal_dan_toleransi() -> TestResult {
     };
     assert_abs_diff_eq!(missing, 0.000002, epsilon = 1e-12);
     let tiny = Target {
-        wet_t: 0.0000005,
+        tonnes: 0.0000005,
         ..target()
     };
     assert!(matches!(optimize(&[], &tiny), Err(Error::Shortage(_))));
@@ -262,7 +335,7 @@ fn target_melampaui_rentang_perhitungan_kadar() -> TestResult {
     let mut p = data()?;
     p[0].tonase_basah_t = 1e308;
     let t = Target {
-        wet_t: 1e308,
+        tonnes: 1e308,
         ..target()
     };
     assert!(matches!(optimize(&p, &t), Err(Error::Invalid(_))));
@@ -274,7 +347,7 @@ fn target_sangat_kecil_tetap_proporsional() -> TestResult {
     let mut p = data()?;
     let mut t = target();
     for wet in [1e-10, 1e-300] {
-        t.wet_t = wet;
+        t.tonnes = wet;
         p[0].tonase_basah_t = wet;
         let r = optimize(&p, &t)?;
         assert_abs_diff_eq!(r.wet_t / wet, 1., epsilon = 1e-6);
@@ -322,7 +395,7 @@ fn setengah_rit_desimal_dibulatkan_ke_atas() -> TestResult {
     p[0].tonase_basah_t = 1100.;
     let mut t = target();
     for (wet, expected) in [(1025.099, 33), (1025.1, 34), (1025.101, 34)] {
-        t.wet_t = wet;
+        t.tonnes = wet;
         let plan = trips(&p, &t, &[wet, 0.], 30.6)?;
         assert_eq!(plan.counts, [expected, 0]);
     }
@@ -334,7 +407,7 @@ fn rit_desimal() -> TestResult {
     let mut p = data()?;
     p[0].tonase_basah_t = 0.3;
     let t = Target {
-        wet_t: 0.3,
+        tonnes: 0.3,
         ..target()
     };
     let plan = trips(&p, &t, &[0.3, 0.], 0.1)?;
@@ -386,7 +459,7 @@ fn lima_ratus_stockpile() -> TestResult {
     let r = optimize(
         &p,
         &Target {
-            wet_t: 250_000.,
+            tonnes: 250_000.,
             ..target()
         },
     )?;
@@ -401,7 +474,8 @@ fn sandai_mutu_setelah_pembulatan_rit() -> TestResult {
     let p = blendrift::io::import("samples/sandai.csv")?;
     for (margin, passed) in [(0., false), (0.05, true)] {
         let t = Target {
-            wet_t: 2100.,
+            basis: Basis::Wet,
+            tonnes: 2100.,
             al_min: 50.,
             si_max: 5.5,
             fe_max: None,

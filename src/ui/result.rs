@@ -248,18 +248,22 @@ pub(super) fn details(
     out: &domain::Output,
     show_trips: bool,
 ) {
+    let basis = out.target.basis;
+    let unit = basis.unit();
     if out.maximum {
         let stock: f64 = piles.iter().map(|p| p.tonase_basah_t).sum();
         let remaining = stock - out.blend.wet_t;
         ui.label(bold(
             format!(
-                "{}   {:.2} t    ·    {}   {remaining:.2} t",
+                "{}   {:.2} {unit}    ·    {}   {remaining:.2} WMT",
                 lang.pick("Maksimum sebelum rit", "Continuous maximum"),
-                out.blend.wet_t,
+                out.target.tonnes,
                 lang.pick("Sisa stok sebelum rit", "Stock left before trips")
             ),
             16.,
         ));
+    } else if basis == domain::Basis::Dry {
+        ui.label(bold(format!("Target   {:.2} DMT", out.target.tonnes), 16.));
     }
     let plan = match &out.trips {
         Some(Ok(plan)) if show_trips => Some(plan),
@@ -301,12 +305,12 @@ pub(super) fn details(
     if let Some(p) = plan {
         let trips = p.counts.iter().sum::<u64>();
         ui.label(format!(
-            "{trips} {}   ·   {} {:+.2} t {} {:.2} t",
+            "{trips} {}   ·   {} {:+.2} {unit} {} {:.2} {unit}",
             lang.pick("rit", if trips == 1 { "trip" } else { "trips" }),
             lang.pick("Selisih", "Difference"),
             p.delta_t,
             lang.pick("dari target", "from target"),
-            out.target.wet_t
+            out.target.tonnes
         ));
         if !p.passed {
             ui.label(lang.pick(

@@ -5,4 +5,5 @@
 *.blendrift
 !/samples/Sandai.blendrift
 !/samples/Maximum.blendrift
+!/samples/Dry.blendrift
 *.xlsx

@@ -78,7 +78,11 @@ pub fn show(ui: &mut Ui, lang: Language, history: &mut History) {
                     } else {
                         "Target"
                     };
-                    ui.label(format!("{mode}  {:.2} t", out.target.wet_t));
+                    ui.label(format!(
+                        "{mode}  {:.2} {}",
+                        out.target.tonnes,
+                        out.target.basis.unit()
+                    ));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let label = if entry.expanded {
                             lang.pick("Tutup", "Close")

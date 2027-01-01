@@ -85,10 +85,10 @@ impl Entry {
             return None;
         }
         if r.form.maximum {
-            target.wet_t = blend.wet_t;
+            target.tonnes = target.basis.mass(&blend);
         }
         target.validate().ok()?;
-        if (blend.wet_t - target.wet_t).abs() > 1e-6
+        if (target.basis.mass(&blend) - target.tonnes).abs() > 1e-6
             || !domain::gaps(&target, blend.quality).is_empty()
         {
             return None;
@@ -206,7 +206,7 @@ mod tests {
             let entry = entry.as_ref().ok_or("missing record")?;
             assert!(entry.date.ends_with("UTC"));
             assert_eq!(entry.source, "Sandai.blendrift");
-            assert_eq!(entry.output.target.wet_t, 2100.);
+            assert_eq!(entry.output.target.tonnes, 2100.);
             assert!(
                 matches!(&entry.output.trips, Some(Ok(plan)) if plan.counts == expected && plan.passed == passed)
             );

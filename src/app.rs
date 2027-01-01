@@ -165,7 +165,9 @@ impl App {
         domain::validate(&self.piles).map_err(|e| self.lang.domain_error(&e))?;
         let bytes = serde_json::to_vec_pretty(&Project {
             // Older builds must not silently ignore mandatory take limits.
-            version: if self.piles.iter().any(Stockpile::has_limits) {
+            version: if self.form.basis == domain::Basis::Dry {
+                3
+            } else if self.piles.iter().any(Stockpile::has_limits) {
                 2
             } else {
                 1
@@ -218,8 +220,12 @@ impl App {
                 "Invalid or damaged project file.",
             )
         })?;
-        let supported = project.version == 1
-            || (project.version == 2 && project.piles.iter().any(Stockpile::has_limits));
+        let supported = if project.form.basis == domain::Basis::Dry {
+            project.version == 3
+        } else {
+            project.version == 1
+                || (project.version == 2 && project.piles.iter().any(Stockpile::has_limits))
+        };
         if !supported || project.piles.is_empty() {
             return Err(self
                 .lang
@@ -289,9 +295,16 @@ impl App {
         } else {
             domain::optimize(&self.piles, &target)
         }
-        .map_err(|e| ui::result::explain(e, self.lang))?;
+        .map_err(|e| match e {
+            domain::Error::Shortage(d) => format!(
+                "{} {d:.2} {}",
+                self.lang.pick("Stok kurang", "Stock shortfall"),
+                target.basis.unit()
+            ),
+            other => ui::result::explain(other, self.lang),
+        })?;
         if maximum {
-            target.wet_t = blend.wet_t;
+            target.tonnes = target.basis.mass(&blend);
         }
         let trips = match capacity {
             Some(c) if self.form.integer_trips => {
@@ -352,6 +365,55 @@ mod tests {
     }
 
     #[test]
+    fn dmt_proyek_dan_riwayat() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "blendrift-dry-{}",
+            time::OffsetDateTime::now_utc().unix_timestamp_nanos()
+        ));
+        std::fs::create_dir(&dir)?;
+        let mut app = App::default();
+        app.open_project(Path::new("samples/Dry.blendrift"))?;
+        let file = dir.join("dry.blendrift");
+        app.save_project(&file)?;
+        app.open_project(&file)?;
+        assert_eq!(app.form.basis, domain::Basis::Dry);
+        app.calculate_and_record(Some(&dir));
+        let history = crate::history::History::load(Some(&dir));
+        let out = &history
+            .entries
+            .first()
+            .and_then(Option::as_ref)
+            .ok_or("missing DMT result")?
+            .output;
+        assert_eq!(out.target.basis, domain::Basis::Dry);
+        assert_eq!(out.target.tonnes, 850.);
+        assert!(matches!(&out.trips,Some(Ok(plan)) if plan.delta_t == -1.));
+        app.start_comparison();
+        app.form.basis = domain::Basis::Wet;
+        app.calculate();
+        assert!(
+            app.page == Page::Compare
+                && app
+                    .output
+                    .as_ref()
+                    .is_some_and(|o| o.target.tonnes == 1000.)
+        );
+        app.restore_reference();
+        app.form.maximum = true;
+        app.calculate();
+        assert!(
+            app.output
+                .as_ref()
+                .is_some_and(|o| o.target.tonnes == 1700. && o.blend.wet_t == 2000.)
+        );
+        for file in std::fs::read_dir(&dir)? {
+            std::fs::remove_file(file?.path())?;
+        }
+        std::fs::remove_dir(dir)?;
+        Ok(())
+    }
+
+    #[test]
     fn maksimum_proyek_riwayat_dan_perbandingan() -> Result<(), Box<dyn std::error::Error>> {
         let dir = std::env::temp_dir().join(format!(
             "blendrift-max-{}",
@@ -372,7 +434,7 @@ mod tests {
             .and_then(Option::as_ref)
             .ok_or("missing maximum")?;
         assert!(entry.output.maximum);
-        assert_eq!(entry.output.target.wet_t, 1562.5);
+        assert_eq!(entry.output.target.tonnes, 1562.5);
         assert!(
             matches!(&entry.output.trips, Some(Ok(plan)) if plan.counts == [33,19] && !plan.passed)
         );

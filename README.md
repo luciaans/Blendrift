@@ -63,6 +63,14 @@ Cargo downloads dependencies on the first build. Once built, Blendrift runs offl
 
 Truck capacity is optional. Leave it blank to calculate a continuous blend only. If you edit stock or targets after a calculation, run the calculation again before exporting.
 
+## Choose a wet or dry target
+
+In the development build, select **WMT** for wet metric tonnes or **DMT** for dry metric tonnes. Both modes use wet tonnes for stock, allocation limits and truck payloads. Each stockpile contributes its own dry mass. A 30 WMT load at 10% moisture supplies 27 DMT, while the same truck at 20% moisture supplies 24 DMT.
+
+Open [Dry.blendrift](samples/Dry.blendrift) and calculate the 850 DMT target. Ordinary rounding uses the wet mass of the continuous blend to estimate the number of trips and delivers 840 DMT. **Optimize whole trips** minimizes the absolute dry mass difference and delivers 849 DMT. Check the signed difference before loading. A passing grade does not guarantee the requested tonnage.
+
+Maximum mode maximizes mass on the selected basis. Switching units keeps each input separate. Older projects default to WMT. Dry targets use project format version 3.
+
 ## Find the maximum wet tonnage
 
 This mode is available in the development build. Open [Maximum.blendrift](samples/Maximum.blendrift), select **Target**, and choose **Calculate maximum**. For your own data, select **Maximum tonnage** and enter the grade limits and margins. Blendrift maximizes wet mass across the available stock before rounding to truckloads.
@@ -73,7 +81,7 @@ With a 48% alumina minimum, the example can use 1,000 t of A and 562.5 t of B. T
 
 On **Target**, enter the truck capacity and select **Optimize whole trips**. In maximum mode, Blendrift searches for the largest feasible number of full loads. The example above gives 33 trips from A and 18 from B. This delivers 1,530 t and meets the 48% alumina minimum.
 
-For a fixed target, the solver keeps the nearest whole trip count and minimizes excess alumina. It reports an error if that count cannot meet the stock and quality limits. The integer solver has a two-second time limit. A timeout leaves feasibility unresolved. Clear the checkbox to use the original rounding method.
+For a fixed WMT target, the solver keeps the nearest whole trip count and minimizes excess alumina. It reports an error if that count cannot meet the stock and quality limits. The integer solver has a two-second time limit. A timeout leaves feasibility unresolved. Clear the checkbox to use the original rounding method.
 
 ## Prepare lab data
 
@@ -121,13 +129,13 @@ This example uses [published Sandai data and documented assumptions](samples/san
 
 ## Calculation method
 
-Blendrift uses linear programming through `good_lp` and `microlp`. It fixes the requested wet mass, caps each allocation at available stock and applies the effective grade limits. Among feasible blends, it minimizes excess alumina above the required minimum on a dry mass basis. Several allocations can share the same optimum.
+Blendrift uses linear programming through `good_lp` and `microlp`. For a fixed target, it constrains the selected wet or dry mass, applies the stockpile allocation limits and checks the effective grade limits. Among feasible blends, it minimizes excess alumina above the required minimum on a dry mass basis. Several allocations can share the same optimum.
 
 For each stockpile, dry tonnes equal wet tonnes multiplied by `(1 − moisture / 100)`. The blend's oxide grades are weighted by dry tonnes. Moisture is weighted by wet tonnes.
 
 Margins are measured in percentage points. A margin of 0.5 raises a minimum alumina limit of 47% to 47.5%. The same margin lowers a maximum reactive silica limit of 6% to 5.5%. Limits are inclusive. Quality checks use unrounded grades with a tolerance of 0.000001 percentage points.
 
-For a loading plan, Blendrift rounds the requested wet tonnage divided by truck capacity to the nearest whole trip. It distributes trips by the largest remainders of the stockpile quotas, subject to stock availability. It then recalculates the grades from the allocated loads. A failed quality check excludes the loading plan sheet from the Excel report.
+With standard rounding, Blendrift divides the continuous blend's wet tonnage by truck capacity and rounds to the nearest whole trip. It distributes trips by the largest remainders of the stockpile quotas, subject to stock availability. It then recalculates the grades from the allocated loads. A failed quality check excludes the loading plan sheet from the Excel report.
 
 If stock is insufficient, Blendrift reports the missing tonnage. If the grade constraints conflict, it shows one possible compromise and the remaining gaps. Review the assays and limits before adjusting a target.
 

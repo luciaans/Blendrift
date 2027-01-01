@@ -594,7 +594,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 if primary(ui, lang.pick("Lanjut ke target   →", "Set target   →")).clicked() {
                     app.page = Page::Target;
                 }
-            if !app.form.maximum && let (Ok(wet), Ok(capacity)) = (app.form.wet.trim().parse::<f64>(), app.form.truck.trim().parse::<f64>())
+            if !app.form.maximum && app.form.basis == blendrift::domain::Basis::Wet && let (Ok(wet), Ok(capacity)) = (app.form.wet.trim().parse::<f64>(), app.form.truck.trim().parse::<f64>())
                 && let Ok(count) = blendrift::domain::trip_count(wet, capacity)
             {
                 let trips = lang.pick("rit", if count == 1 { "trip" } else { "trips" });

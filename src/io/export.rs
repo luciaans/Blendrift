@@ -215,7 +215,8 @@ fn summary(
         lang.pick("Setelah rit", "After rounding")
     };
     let final_blend = plan.map_or(&out.blend, |p| &p.blend);
-    let delta = final_blend.wet_t - t.wet_t;
+    let dry = t.basis == domain::Basis::Dry;
+    let delta = t.basis.mass(final_blend) - t.tonnes;
     s.set_name(lang.pick("Ringkasan", "Summary"))?
         .set_active(true)
         .set_zoom(85)
@@ -273,22 +274,30 @@ fn summary(
     for (col, label, val) in [
         (
             0,
-            if out.maximum {
+            if dry && out.maximum {
+                lang.pick("Maksimum (DMT)", "Maximum (DMT)")
+            } else if dry {
+                "Target (DMT)"
+            } else if out.maximum {
                 lang.pick("Maks. basah (t)", "Wet maximum (t)")
             } else {
                 lang.pick("Target basah (t)", "Wet target (t)")
             },
-            Some(t.wet_t),
+            Some(t.tonnes),
         ),
-        (2, lang.pick("Truk (t/rit)", "Truck (t/trip)"), out.capacity),
+        (2, lang.pick("Truk (WMT)", "Truck (WMT)"), out.capacity),
         (
             4,
-            if plan.is_some() {
+            if dry && plan.is_some() {
+                lang.pick("Rit (DMT)", "Loads (DMT)")
+            } else if dry {
+                lang.pick("Hasil (DMT)", "Blend (DMT)")
+            } else if plan.is_some() {
                 lang.pick("Setelah rit (t)", "Truckloads (t)")
             } else {
                 lang.pick("Optimasi (t)", "Optimized (t)")
             },
-            Some(final_blend.wet_t),
+            Some(t.basis.mass(final_blend)),
         ),
         (6, lang.pick("Selisih (t)", "Difference (t)"), Some(delta)),
     ] {
@@ -404,10 +413,17 @@ fn summary(
     section(
         s,
         10,
-        lang.pick(
-            "02    Neraca tonase   /   Perbandingan terhadap target basah",
-            "02    Tonnage balance   /   Comparison with wet target",
-        ),
+        if dry {
+            lang.pick(
+                "02    Neraca tonase   /   Perbandingan terhadap target kering (DMT)",
+                "02    Tonnage balance   /   Comparison with dry target (DMT)",
+            )
+        } else {
+            lang.pick(
+                "02    Neraca tonase   /   Perbandingan terhadap target basah",
+                "02    Tonnage balance   /   Comparison with wet target",
+            )
+        },
     )?;
     s.write_row_with_format(
         11,
@@ -439,11 +455,16 @@ fn summary(
             .write_number_with_format(
                 row,
                 3,
-                b.wet_t - t.wet_t,
+                t.basis.mass(b) - t.tonnes,
                 &num.clone().set_num_format(DELTA),
             )?
             .write_number_with_format(row, 6, stock - b.wet_t, &num)?
-            .write_number_with_format(row, 7, b.wet_t / t.wet_t, &num.set_num_format("0.00%"))?;
+            .write_number_with_format(
+                row,
+                7,
+                t.basis.mass(b) / t.tonnes,
+                &num.set_num_format("0.00%"),
+            )?;
         if let Some(p) = rit {
             s.write_number_with_format(
                 row,
@@ -482,14 +503,16 @@ fn summary(
             )
             .into(),
         Some(Ok(_)) if lang == Language::En => format!(
-            "Quality passed. Loading plan tonnage is {:.2} t {} target. Check shipping tolerance before loading.",
+            "Quality passed. Loading plan tonnage is {:.2} {} {} target. Check shipping tolerance before loading.",
             delta.abs(),
+            t.basis.unit(),
             if delta < 0. { "below" } else { "above" }
         ),
         Some(Ok(_)) => format!(
-            "Mutu lolos. Tonase daftar muat {} {} t dari target. Periksa toleransi pengiriman sebelum memuat.",
+            "Mutu lolos. Tonase daftar muat {} {} {} dari target. Periksa toleransi pengiriman sebelum memuat.",
             if delta < 0. { "kurang" } else { "lebih" },
-            format!("{:.2}", delta.abs()).replace('.', ",")
+            format!("{:.2}", delta.abs()).replace('.', ","),
+            t.basis.unit()
         ),
     };
     s.set_row_height(15, 30)?.merge_range(
@@ -645,20 +668,25 @@ fn allocation(
     let row = total + 2;
     sheet
         .set_row_height(total + 1, 8)?
-        .write_string_with_format(row, 0, "Target (t)", &info)?
-        .write_number_with_format(row, 1, out.target.wet_t, &numeric(&info))?
+        .write_string_with_format(
+            row,
+            0,
+            format!("Target ({})", out.target.basis.unit()),
+            &info,
+        )?
+        .write_number_with_format(row, 1, out.target.tonnes, &numeric(&info))?
         .write_string_with_format(row, 2, lang.pick("Selisih (t)", "Difference (t)"), &info)?
         .write_number_with_format(
             row,
             3,
-            blend.wet_t - out.target.wet_t,
+            out.target.basis.mass(blend) - out.target.tonnes,
             &numeric(&info).set_num_format(DELTA),
         )?
         .write_string_with_format(row, 4, lang.pick("Capaian", "Target met (%)"), &info)?
         .write_number_with_format(
             row,
             5,
-            blend.wet_t / out.target.wet_t,
+            out.target.basis.mass(blend) / out.target.tonnes,
             &numeric(&info).set_num_format("0.00%"),
         )?;
     if let (Some(_), Some(cap)) = (counts, out.capacity) {
@@ -678,10 +706,7 @@ fn allocation(
             6,
             row,
             8,
-            lang.pick(
-                "Alokasi sebelum alokasi rit",
-                "Allocation before trip allocation",
-            ),
+            lang.pick("Alokasi sebelum rit", "Continuous allocation"),
             &info,
         )?;
     }

@@ -1,4 +1,4 @@
-use super::{EPS, Error, Stockpile, Target, TripPlan, blend, diagnose};
+use super::{Basis, EPS, Error, Stockpile, Target, TripPlan, blend, diagnose};
 use good_lp::{
     Expression, ResolutionError, Solution, SolutionStatus, SolverModel, WithTimeLimit, microlp,
     variable, variables,
@@ -33,7 +33,7 @@ fn trip_bounds(p: &Stockpile, capacity: f64, n: u64) -> Result<(u64, u64), Error
     Ok((low as u64, high as u64))
 }
 
-/// In maximum mode target.wet_t is the continuous upper bound.
+/// In maximum mode target.tonnes is the continuous upper bound.
 pub fn integer_trips(
     piles: &[Stockpile],
     target: &Target,
@@ -42,10 +42,16 @@ pub fn integer_trips(
 ) -> Result<TripPlan, Error> {
     super::validate(piles)?;
     target.validate()?;
-    let nearest = trip_count(target.wet_t, capacity)? as f64;
-    let n = if maximum {
+    let dry = target.basis == Basis::Dry;
+    let wet_bound = if dry {
+        piles.iter().map(Stockpile::max_take).sum()
+    } else {
+        target.tonnes
+    };
+    let nearest = trip_count(wet_bound, capacity)? as f64;
+    let n = if maximum && !dry {
         // Allow for solver noise at an exact multiple without rounding up a partial load.
-        full_loads(target.wet_t + EPS.min(capacity * EPS), capacity).min(nearest)
+        full_loads(target.tonnes + EPS.min(capacity * EPS), capacity).min(nearest)
     } else {
         nearest
     };
@@ -58,9 +64,22 @@ pub fn integer_trips(
         let (low, high) = trip_bounds(p, capacity, n as u64)?;
         x.push(vars.add(variable().integer().min(low as f64).max(high as f64)));
     }
-    let total = x.iter().copied().sum::<Expression>();
+    let total = super::optimize::mass_expression(piles, &x, target.basis);
     let mut constraints = Vec::new();
-    let mut objective = if maximum {
+    let mut objective = if dry {
+        // Each full truck carries a different dry mass, depending on its source.
+        let demand = target.tonnes / capacity;
+        constraints.push(x.iter().copied().sum::<Expression>().geq(1.));
+        if maximum {
+            constraints.push(total.clone().leq(demand + EPS.min(EPS / capacity)));
+            -total
+        } else {
+            let deviation = vars.add(variable().min(0.));
+            constraints.push((total.clone() - deviation).leq(demand));
+            constraints.push((total + deviation).geq(demand));
+            Expression::from(deviation)
+        }
+    } else if maximum {
         constraints.push(total.clone().leq(n));
         -total
     } else {
@@ -69,7 +88,7 @@ pub fn integer_trips(
     };
     for (param, limit) in target.limits() {
         let gap = super::optimize::grade_expression(piles, &x, param, limit);
-        if !maximum && param == super::Parameter::Al {
+        if !maximum && !dry && param == super::Parameter::Al {
             objective -= gap.clone();
         }
         constraints.push(gap.leq(0.));
@@ -108,19 +127,26 @@ pub fn restore_integer_trips(
 ) -> Result<TripPlan, Error> {
     super::validate(piles)?;
     target.validate()?;
-    let n = trip_count(target.wet_t, capacity)?;
+    let dry = target.basis == Basis::Dry;
+    let n = trip_count(
+        if dry {
+            piles.iter().map(Stockpile::max_take).sum()
+        } else {
+            target.tonnes
+        },
+        capacity,
+    )?;
     let total = counts
         .iter()
         .try_fold(0_u64, |sum, &v| sum.checked_add(v))
         .ok_or(Error::Invalid("Jumlah rit tidak valid"))?;
-    if total == 0
-        || counts.len() != piles.len()
-        || (!maximum && total != n)
-        || (maximum && (total > n || total as f64 * capacity > target.wet_t + EPS))
-    {
+    if total == 0 || counts.len() != piles.len() || total > n || (!dry && !maximum && total != n) {
         return Err(Error::Invalid(NO_PLAN));
     }
     let plan = plan_from_counts(piles, target, capacity, counts, true)?;
+    if maximum && plan.delta_t > EPS {
+        return Err(Error::Invalid(NO_PLAN));
+    }
     if !plan.passed {
         return Err(Error::Invalid("Hasil solver melewati toleransi mutu"));
     }
@@ -156,10 +182,17 @@ pub fn trips(
     if piles.iter().zip(amounts).any(|(p, &x)| !p.allows(x)) {
         return Err(Error::Invalid("Alokasi di luar batas pengambilan"));
     }
-    if (input.wet_t - target.wet_t).abs() > EPS {
+    if (target.basis.mass(&input) - target.tonnes).abs() > EPS {
         return Err(Error::Invalid("Tonase alokasi berbeda dari target"));
     }
-    let n = trip_count(target.wet_t, capacity)?;
+    let n = trip_count(
+        if target.basis == Basis::Dry {
+            input.wet_t
+        } else {
+            target.tonnes
+        },
+        capacity,
+    )?;
     let mut remaining = n;
     let mut counts = Vec::with_capacity(piles.len());
     let mut upper = Vec::with_capacity(piles.len());
@@ -221,7 +254,7 @@ fn plan_from_counts(
     Ok(TripPlan {
         optimized,
         counts,
-        delta_t: result.wet_t - target.wet_t,
+        delta_t: target.basis.mass(&result) - target.tonnes,
         passed: diagnose::gaps(target, result.quality).is_empty(),
         blend: result,
     })

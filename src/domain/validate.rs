@@ -58,7 +58,7 @@ pub fn validate(piles: &[Stockpile]) -> Result<(), Error> {
 
 impl Target {
     pub fn validate(&self) -> Result<(), Error> {
-        if !self.wet_t.is_finite() || self.wet_t <= 0. {
+        if !self.tonnes.is_finite() || self.tonnes <= 0. {
             return Err(Error::Invalid("Target tonase harus positif dan hingga"));
         }
         let m = self.margin;

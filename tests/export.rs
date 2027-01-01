@@ -25,7 +25,8 @@ impl Report {
         lang: blendrift::Language,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let target = Target {
-            wet_t: 1000.,
+            basis: domain::Basis::Wet,
+            tonnes: 1000.,
             al_min: 47.,
             si_max: 6.,
             fe_max: None,
@@ -63,7 +64,8 @@ impl Drop for Report {
 fn laporan_maksimum_sebelum_rit() -> TestResult {
     let piles = import("samples/stockpile.csv")?;
     let mut target = Target {
-        wet_t: 0.,
+        basis: domain::Basis::Wet,
+        tonnes: 0.,
         al_min: 48.,
         si_max: 6.,
         fe_max: None,
@@ -71,7 +73,7 @@ fn laporan_maksimum_sebelum_rit() -> TestResult {
         margin: Quality::default(),
     };
     let blend = domain::maximum(&piles, &target)?;
-    target.wet_t = blend.wet_t;
+    target.tonnes = blend.wet_t;
     let out = Output {
         maximum: true,
         target,
@@ -113,6 +115,45 @@ fn excel_batas_ambil_tetap_saat_impor_ulang() -> TestResult {
     assert_eq!(restored[1].min_take_t, None);
     assert_eq!(restored[1].max_take_t, Some(600.));
     assert_eq!(restored[1].tonase_basah_t, 1000.);
+    Ok(())
+}
+
+#[test]
+fn laporan_dmt_pakai_selisih_kering() -> TestResult {
+    let piles = import("samples/stockpile.csv")?;
+    let target = Target {
+        basis: domain::Basis::Dry,
+        tonnes: 850.,
+        al_min: 47.,
+        si_max: 6.,
+        fe_max: None,
+        water_max: None,
+        margin: Quality::default(),
+    };
+    let blend = domain::optimize(&piles, &target)?;
+    let out = Output {
+        maximum: false,
+        target,
+        capacity: Some(30.),
+        trips: Some(domain::trips(&piles, &target, &blend.amounts, 30.)),
+        blend,
+    };
+    let report =
+        Report(std::env::temp_dir().join(format!("blendrift-dmt-{}.xlsx", std::process::id())));
+    blendrift::io::export_in(&report.0, &piles, &out, blendrift::Language::En)?;
+    let mut book: Xlsx<_> = open_workbook(&report.0)?;
+    let s = book.worksheet_range("Summary")?;
+    assert_eq!(s[(3, 0)], "Target (DMT)");
+    assert_eq!(s[(3, 1)], 850.);
+    assert_eq!(s[(3, 5)], 840.);
+    assert_eq!(s[(3, 7)], -10.);
+    assert_eq!(s[(13, 1)], 990.);
+    assert_eq!(s[(13, 2)], 840.);
+    assert_eq!(s[(13, 3)], -10.);
+    assert_eq!(s[(13, 7)], 840. / 850.);
+    let plan = book.worksheet_range("Loading plan")?;
+    assert_eq!(plan[(5, 0)], "Target (DMT)");
+    assert_eq!(plan[(5, 3)], -10.);
     Ok(())
 }
 
@@ -219,7 +260,8 @@ fn file_tidak_ditimpa() -> TestResult {
     let report = Report::new(&piles, None, 0.)?;
     let before = fs::read(&report.0)?;
     let target = Target {
-        wet_t: 500.,
+        basis: domain::Basis::Wet,
+        tonnes: 500.,
         al_min: 47.,
         si_max: 6.,
         fe_max: None,

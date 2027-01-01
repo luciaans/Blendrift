@@ -1,8 +1,12 @@
 use super::*;
-use blendrift::domain::{Quality, Target};
+use blendrift::domain::{Basis, Quality, Target};
 
 #[derive(Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Form {
+    #[serde(default)]
+    pub basis: Basis,
+    #[serde(default)]
+    pub dry: String,
     #[serde(default)]
     pub maximum: bool,
     #[serde(default)]
@@ -50,8 +54,11 @@ impl Form {
         };
         let target = Target {
             // In maximum mode the solver supplies wet tonnage from the allocation.
-            wet_t: if self.maximum {
+            basis: self.basis,
+            tonnes: if self.maximum {
                 0.
+            } else if self.basis == Basis::Dry {
+                number(lang, &self.dry, lang.pick("Tonase kering", "Dry tonnage"))?
             } else {
                 number(lang, &self.wet, lang.pick("Tonase", "Tonnage"))?
             },
@@ -119,12 +126,21 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     card(ui).show(ui, |ui| {
         ui.set_width(ui.available_width());
         if app.piles.iter().any(|p| p.has_limits()) {
-            let min: f64 = app.piles.iter().map(|p| p.min_take()).sum();
-            let max: f64 = app.piles.iter().map(|p| p.max_take()).sum();
+            let min: f64 = app
+                .piles
+                .iter()
+                .map(|p| p.min_take() * f.basis.factor(p))
+                .sum();
+            let max: f64 = app
+                .piles
+                .iter()
+                .map(|p| p.max_take() * f.basis.factor(p))
+                .sum();
             ui.label(bold(
                 format!(
-                    "{}   {min:.2} – {max:.2} t",
-                    lang.pick("Batas pengambilan total", "Total allocation limits")
+                    "{}   {min:.2} – {max:.2} {}",
+                    lang.pick("Batas pengambilan total", "Total allocation limits"),
+                    f.basis.unit()
                 ),
                 15.,
             ));
@@ -144,13 +160,37 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                     lang.pick("Tonase maksimum", "Maximum tonnage"),
                 )
                 .changed();
+            ui.separator();
+            changed |= ui
+                .selectable_value(
+                    &mut f.basis,
+                    Basis::Wet,
+                    lang.pick("WMT · Basah", "WMT · Wet"),
+                )
+                .changed();
+            changed |= ui
+                .selectable_value(
+                    &mut f.basis,
+                    Basis::Dry,
+                    lang.pick("DMT · Kering", "DMT · Dry"),
+                )
+                .changed();
         });
+        let dry = f.basis == Basis::Dry;
         ui.spacing_mut().text_edit_width = (ui.available_width() - 12.) / 2. - 20.;
         ui.columns(2, |cols| {
             if f.maximum {
-                let stock: f64 = app.piles.iter().map(|p| p.tonase_basah_t).sum();
+                let stock: f64 = app
+                    .piles
+                    .iter()
+                    .map(|p| p.tonase_basah_t * f.basis.factor(p))
+                    .sum();
                 cols[0].label(bold(
-                    format!("{}   {stock:.2} t", lang.pick("Stok basah", "Wet stock")),
+                    format!(
+                        "{}   {stock:.2} {}",
+                        lang.pick("Total stok", "Total stock"),
+                        f.basis.unit()
+                    ),
                     15.,
                 ));
                 cols[0].weak(lang.pick(
@@ -158,16 +198,21 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                     "The initial maximum is calculated before trip allocation.",
                 ));
             } else {
-                cols[0].label(bold(lang.pick("Tonase basah (t)", "Wet tonnage (t)"), 15.));
+                let label = if dry {
+                    lang.pick("Tonase kering (DMT)", "Dry tonnage (DMT)")
+                } else {
+                    lang.pick("Tonase basah (WMT)", "Wet tonnage (WMT)")
+                };
+                cols[0].label(bold(label, 15.));
                 changed |= field(
                     &mut cols[0],
-                    &mut f.wet,
+                    if dry { &mut f.dry } else { &mut f.wet },
                     lang.pick("Wajib", "Required"),
-                    lang.pick("Tonase basah", "Wet tonnage"),
+                    label,
                 );
             }
             cols[1].label(bold(
-                lang.pick("Kapasitas truk (t)", "Truck capacity (t)"),
+                lang.pick("Kapasitas truk (WMT)", "Truck capacity (WMT)"),
                 15.,
             ));
             changed |= field(
@@ -192,7 +237,17 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 )
                 .changed();
             if f.integer_trips {
-                ui.weak(if f.maximum {
+                ui.weak(if dry && f.maximum {
+                    lang.pick(
+                        "Cari tonase kering terbesar yang lolos mutu.",
+                        "Maximize dry tonnes within grade limits.",
+                    )
+                } else if dry {
+                    lang.pick(
+                        "Cari tonase kering terdekat yang lolos mutu.",
+                        "Find the closest dry tonnage within grade limits.",
+                    )
+                } else if f.maximum {
                     lang.pick(
                         "Cari rit terbanyak yang lolos mutu.",
                         "Maximize full trips within grade limits.",

@@ -51,9 +51,40 @@ impl Stockpile {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, serde::Serialize)]
+pub enum Basis {
+    #[default]
+    Wet,
+    Dry,
+}
+
+impl Basis {
+    pub fn unit(self) -> &'static str {
+        match self {
+            Self::Wet => "WMT",
+            Self::Dry => "DMT",
+        }
+    }
+
+    pub fn factor(self, pile: &Stockpile) -> f64 {
+        match self {
+            Self::Wet => 1.,
+            Self::Dry => 1. - pile.kadar_air_pct / 100.,
+        }
+    }
+
+    pub fn mass(self, blend: &BlendResult) -> f64 {
+        match self {
+            Self::Wet => blend.wet_t,
+            Self::Dry => blend.dry_t,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Target {
-    pub wet_t: f64,
+    pub basis: Basis,
+    pub tonnes: f64,
     pub al_min: f64,
     pub si_max: f64,
     pub fe_max: Option<f64>,
