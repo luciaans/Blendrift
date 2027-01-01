@@ -100,7 +100,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         return;
     }
     ui.horizontal(|ui| {
-        ui.label(bold("Hasil campuran", 28.));
+        ui.label(bold("Hasil campuran", 30.));
         if out.trips.is_some() {
             ui.selectable_value(&mut app.show_trips, false, "Optimasi");
             ui.selectable_value(&mut app.show_trips, true, "Daftar muat");
@@ -163,68 +163,112 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         quality(ui, &out.target, b);
     });
     ui.add_space(4.);
-    ui.label(bold("Porsi stockpile", 17.));
+    ui.label(bold("Porsi stockpile (%)", 17.));
     card(ui).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        let mut bars = Vec::new();
-        for (i, (p, &x)) in app.piles.iter().zip(&b.amounts).enumerate() {
-            bars.push(
-                Bar::new(i as f64, 100. * x / b.wet_t)
-                    .name(&p.id)
-                    .fill(COPPER)
-                    .width(0.5),
-            );
-        }
-        Plot::new("porsi")
-            .height(120.)
-            .allow_drag(false)
-            .allow_zoom(false)
-            .allow_boxed_zoom(false)
-            .show_background(false)
-            .allow_scroll(false)
-            .include_y(0.)
-            .include_y(100.)
-            .show_grid([false, true])
-            .x_axis_formatter(|mark, _| {
-                if mark.value.fract() != 0. || mark.value < 0. {
-                    return String::new();
-                }
-                app.piles
-                    .get(mark.value as usize)
-                    .map_or_else(String::new, |p| p.id.clone())
-            })
-            .show(ui, |plot| {
-                plot.bar_chart(BarChart::new("Porsi (%)", bars).color(COPPER))
+        ui.horizontal_top(|ui| {
+            chart(ui, &app.piles, b);
+            ui.vertical(|ui| allocation(ui, &app.piles, b, plan));
+        });
+    });
+}
+
+fn chart(ui: &mut Ui, piles: &[domain::Stockpile], b: &BlendResult) {
+    let color = if ui.visuals().dark_mode {
+        PEACH
+    } else {
+        COPPER
+    };
+    let mut bars = Vec::new();
+    for (i, (p, &x)) in piles.iter().zip(&b.amounts).enumerate() {
+        bars.push(
+            Bar::new(i as f64, 100. * x / b.wet_t)
+                .name(&p.id)
+                .fill(color)
+                .width(0.5),
+        );
+    }
+    let width = ui.available_width() * 0.31;
+    let labels_fit = piles.iter().all(|p| {
+        ui.painter()
+            .layout_no_wrap(p.id.clone(), FontId::proportional(13.), color)
+            .size()
+            .x
+            + 8.
+            <= (width - 40.) / piles.len() as f32
+    });
+    Plot::new("porsi")
+        .width(width)
+        .height(136.)
+        .allow_drag(false)
+        .allow_zoom(false)
+        .allow_boxed_zoom(false)
+        .show_background(false)
+        .allow_scroll(false)
+        .include_y(0.)
+        .include_y(1.)
+        .show_axes([labels_fit, true])
+        .show_grid([false, true])
+        .x_axis_formatter(|mark, _| {
+            if mark.value.fract() != 0. || mark.value < 0. {
+                return String::new();
+            }
+            piles
+                .get(mark.value as usize)
+                .map_or_else(String::new, |p| p.id.clone())
+        })
+        .show(ui, |plot| {
+            plot.bar_chart(BarChart::new("Porsi (%)", bars).color(color))
+        });
+}
+
+fn allocation(
+    ui: &mut Ui,
+    piles: &[domain::Stockpile],
+    b: &BlendResult,
+    plan: Option<&domain::TripPlan>,
+) {
+    ui.spacing_mut().item_spacing = vec2(8., 6.);
+    TableBuilder::new(ui)
+        .striped(true)
+        .cell_layout(Layout::right_to_left(Align::Center))
+        .max_scroll_height(265.)
+        .column(Column::remainder().clip(true))
+        .columns(Column::exact(88.).clip(true), 3)
+        .column(Column::exact(56.).clip(true))
+        .header(30., |mut row| {
+            row.col(|ui| {
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.label(bold("Stockpile", 14.));
+                });
             });
-        TableBuilder::new(ui)
-            .striped(true)
-            .max_scroll_height(265.)
-            .column(Column::remainder().clip(true))
-            .columns(Column::exact(115.), 4)
-            .header(26., |mut row| {
-                for label in ["Stockpile", "Basah (t)", "Kering (t)", "Porsi (%)", "Rit"] {
+            for label in ["Basah (t)", "Kering (t)", "Porsi (%)", "Rit"] {
+                row.col(|ui| {
+                    ui.label(bold(label, 14.));
+                });
+            }
+        })
+        .body(|body| {
+            body.rows(30., piles.len(), |mut row| {
+                let i = row.index();
+                let pile = &piles[i];
+                let x = b.amounts[i];
+                row.col(|ui| {
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        let label = format!("{} · {}", pile.id, pile.nama);
+                        ui.add(Label::new(&label).truncate()).on_hover_text(label);
+                    });
+                });
+                for text in [
+                    format!("{x:.2}"),
+                    format!("{:.2}", x * (1. - pile.kadar_air_pct / 100.)),
+                    format!("{:.2}", 100. * x / b.wet_t),
+                    plan.map_or_else(|| "—".into(), |p| p.counts[i].to_string()),
+                ] {
                     row.col(|ui| {
-                        ui.label(bold(label, 14.));
+                        ui.add(Label::new(&text).truncate()).on_hover_text(text);
                     });
                 }
             })
-            .body(|body| {
-                body.rows(26., app.piles.len(), |mut row| {
-                    let i = row.index();
-                    let pile = &app.piles[i];
-                    let x = b.amounts[i];
-                    for text in [
-                        format!("{} · {}", pile.id, pile.nama),
-                        format!("{x:.2}"),
-                        format!("{:.2}", x * (1. - pile.kadar_air_pct / 100.)),
-                        format!("{:.2}", 100. * x / b.wet_t),
-                        plan.map_or_else(|| "—".into(), |p| p.counts[i].to_string()),
-                    ] {
-                        row.col(|ui| {
-                            ui.label(&text).on_hover_text(&text);
-                        });
-                    }
-                })
-            });
-    });
+        });
 }

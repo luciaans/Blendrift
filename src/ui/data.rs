@@ -201,13 +201,18 @@ fn stockpile_table(ui: &mut Ui, piles: &[Stockpile]) {
             );
             ui.spacing_mut().item_spacing = vec2(10., 6.);
             let width = (ui.available_width() - 60.) / 9.;
+            let (id_width, oxide_width) = if piles.iter().any(|p| p.id.chars().nth(6).is_some()) {
+                (1.92, 0.96)
+            } else {
+                (0.76, 1.12)
+            };
             let mut table = TableBuilder::new(ui)
                 .striped(true)
                 .max_scroll_height(340.)
                 .cell_layout(Layout::left_to_right(Align::Center))
-                .column(Column::exact(width * 0.76).clip(true))
+                .column(Column::exact(width * id_width).clip(true))
                 .column(Column::remainder().clip(true));
-            for factor in [1.56, 1.39, 1.12, 1.12, 1.12] {
+            for factor in [1.56, 1.39, oxide_width, oxide_width, oxide_width] {
                 table = table.column(Column::exact(width * factor).clip(true));
             }
             let table = table.header(header_h, |mut row| {
