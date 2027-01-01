@@ -269,6 +269,7 @@ impl Edit {
         };
         blendrift::domain::validate(&piles).map_err(|e| lang.domain_error(&e))?;
         app.piles = piles;
+        app.reference = None;
         app.invalidate();
         app.dirty = true;
         app.notice = Some(
@@ -618,6 +619,9 @@ mod tests {
         app.form.wet = "1000".into();
         app.form.limits = ["47", "6", "", ""].map(String::from);
         app.calculate();
+        app.start_comparison();
+        app.calculate();
+        assert!(app.reference.is_some());
         let mut edit = Edit::new(0, &app.piles[0]);
         for (i, bad) in [
             (0, "B"),
@@ -634,6 +638,7 @@ mod tests {
         }
         edit.fields[3] = "12.5".into();
         edit.apply(&mut app)?;
+        assert!(app.reference.is_none());
         assert!(app.dirty && app.stale);
         app.load(Path::new("rusak.xls"));
         assert_eq!(app.piles[0].kadar_air_pct, 12.5);

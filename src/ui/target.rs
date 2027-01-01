@@ -1,7 +1,7 @@
 use super::*;
 use blendrift::domain::{Quality, Target};
 
-#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Form {
     pub wet: String,
     pub limits: [String; 4],
@@ -82,14 +82,21 @@ fn field(ui: &mut Ui, value: &mut String, hint: &str, label: &str) -> bool {
 
 pub fn show(ui: &mut Ui, app: &mut App) {
     let lang = app.lang;
-    title(
-        ui,
-        lang.pick("Target campuran", "Blend target"),
-        lang.pick(
-            "Isi tonase dan batas mutu. Gunakan titik untuk desimal.",
-            "Enter tonnage and quality limits. Use a decimal point.",
-        ),
-    );
+    if app.reference.is_some() {
+        title(ui,lang.pick("Target skenario B","Scenario B target"),lang.pick(
+            "Acuan A tersimpan sementara. Ubah isian lalu hitung B. Mengubah stok akan menghapus A.",
+            "A is kept for this session. Change the inputs and calculate B. Editing stock clears A."
+        ));
+    } else {
+        title(
+            ui,
+            lang.pick("Target campuran", "Blend target"),
+            lang.pick(
+                "Isi tonase dan batas mutu. Gunakan titik untuk desimal.",
+                "Enter tonnage and quality limits. Use a decimal point.",
+            ),
+        );
+    }
     let f = &mut app.form;
     let mut changed = false;
     card(ui).show(ui, |ui| {
@@ -172,14 +179,28 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     }
     ui.add_space(10.);
     ui.horizontal(|ui| {
+        let back = if app.reference.is_some() {
+            lang.pick("Kembali ke A", "Restore A")
+        } else {
+            "←   Data"
+        };
         if ui
-            .add(Button::new(bold("←   Data", 15.)).min_size(vec2(0., 40.)))
+            .add(Button::new(bold(back, 15.)).min_size(vec2(0., 40.)))
             .clicked()
         {
-            app.page = Page::Data;
+            if app.reference.is_some() {
+                app.restore_reference();
+            } else {
+                app.page = Page::Data;
+            }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            if primary(ui, lang.pick("Hitung campuran   →", "Calculate blend   →")).clicked() {
+            let action = if app.reference.is_some() {
+                lang.pick("Bandingkan A dan B", "Compare A and B")
+            } else {
+                lang.pick("Hitung campuran   →", "Calculate blend   →")
+            };
+            if primary(ui, action).clicked() {
                 app.calculate();
             }
         });

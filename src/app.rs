@@ -19,6 +19,7 @@ pub enum Page {
     Data,
     Target,
     Result,
+    Compare,
 }
 
 #[derive(Default)]
@@ -30,6 +31,7 @@ pub struct App {
     pub filename: String,
     pub form: Form,
     pub output: Option<Output>,
+    pub reference: Option<(Form, Output)>,
     pub stale: bool,
     pub show_trips: bool,
     pub error: Option<String>,
@@ -72,6 +74,29 @@ impl App {
         self.export_notice = None;
     }
 
+    pub fn start_comparison(&mut self) {
+        if !self.stale
+            && self.reference.is_none()
+            && let Some(out) = self.output.take()
+        {
+            self.reference = Some((self.form.clone(), out));
+            self.export_notice = None;
+            self.page = Page::Target;
+        }
+    }
+
+    pub fn restore_reference(&mut self) {
+        if let Some((form, out)) = self.reference.take() {
+            self.invalidate();
+            self.dirty |= self.form != form;
+            self.form = form;
+            self.show_trips = out.trips.is_some();
+            self.output = Some(out);
+            self.stale = false;
+            self.page = Page::Result;
+        }
+    }
+
     pub fn load(&mut self, path: &Path) {
         let filename = path
             .file_name()
@@ -79,6 +104,7 @@ impl App {
         match io::import(path) {
             Ok(piles) => {
                 self.invalidate();
+                self.reference = None;
                 self.notice = None;
                 self.filename = filename;
                 self.piles = piles;
@@ -87,6 +113,7 @@ impl App {
                 if !self.dirty {
                     self.invalidate();
                     self.piles.clear();
+                    self.reference = None;
                 }
                 self.notice = Some(format!("⚠  {filename} · {}", self.lang.import_error(&e)));
             }
@@ -212,7 +239,11 @@ impl App {
                 self.show_trips = output.trips.is_some();
                 self.output = Some(output);
                 self.stale = false;
-                self.page = Page::Result;
+                self.page = if self.reference.is_some() {
+                    Page::Compare
+                } else {
+                    Page::Result
+                };
             }
             Err(e) => self.error = Some(e),
         }
@@ -351,6 +382,64 @@ mod tests {
         assert!(
             matches!(&app.output, Some(Output { trips: Some(Ok(plan)), .. }) if plan.counts == [16,17])
         );
+    }
+
+    #[test]
+    fn bandingkan_sandai_dan_pulihkan_acuan() -> Result<(), String> {
+        let mut app = App::default();
+        app.open_project(Path::new("contoh/Sandai.blendrift"))?;
+        app.calculate();
+        app.start_comparison();
+        assert!(app.reference.is_some() && app.page == Page::Target);
+        app.form.margins[0] = "10".into();
+        app.calculate();
+        assert!(app.error.is_some() && app.output.is_none());
+        app.form.margins = ["0.05", "0.05", "", "0.05"].map(String::from);
+        app.calculate();
+        assert!(app.page == Page::Compare);
+        assert!(
+            matches!(&app.output, Some(Output {trips: Some(Ok(plan)), ..}) if plan.passed && plan.counts == [24,27,19])
+        );
+        let ctx = egui::Context::default();
+        ui::configure(&ctx);
+        let render = |app: &mut App| {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| ui::draw(ui, app));
+            out.textures_delta.clear();
+            out.shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let summary = render(&mut app);
+        for expected in [
+            "15.001429",
+            "14.946714",
+            "-0.054714",
+            "+420.00",
+            "Tidak lolos",
+            "Lolos",
+        ] {
+            assert!(summary.contains(expected), "{expected}");
+        }
+        app.form.truck.clear();
+        app.calculate();
+        app.change_language(blendrift::Language::En);
+        let mixed = render(&mut app);
+        assert!(mixed.contains("Trip data is incomplete") && mixed.contains("742.90"));
+        app.restore_reference();
+        assert!(app.reference.is_none() && app.page == Page::Result);
+        assert_eq!(app.form.truck, "30");
+        assert!(
+            matches!(&app.output,Some(Output{trips:Some(Ok(plan)),..}) if !plan.passed && plan.counts == [25,13,32])
+        );
+        app.start_comparison();
+        app.load(Path::new("contoh/stockpile.csv"));
+        assert!(app.reference.is_none());
+        Ok(())
     }
 
     #[test]

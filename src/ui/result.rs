@@ -5,6 +5,7 @@ use blendrift::{
 };
 use egui_extras::{Column, TableBuilder};
 use egui_plot::{Bar, BarChart, Plot};
+mod compare;
 
 fn name(lang: Language, p: Parameter) -> &'static str {
     match p {
@@ -160,6 +161,28 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         }
         return;
     }
+    if app.page == Page::Compare
+        && let Some((_, a)) = &app.reference
+    {
+        compare::show(ui, lang, &app.piles, a, out);
+        ui.horizontal(|ui| {
+            ui.spacing_mut().interact_size.y = 40.;
+            if ui.button(lang.pick("Kembali ke A", "Restore A")).clicked() {
+                app.restore_reference();
+            }
+            if ui.button(lang.pick("Ubah B", "Edit B")).clicked() {
+                app.page = Page::Target;
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if primary(ui, lang.pick("Gunakan B", "Keep B")).clicked() {
+                    app.reference = None;
+                    app.page = Page::Result;
+                }
+            });
+        });
+        return;
+    }
+    let mut compare_clicked = false;
     ui.horizontal(|ui| {
         ui.label(bold(lang.pick("Hasil campuran", "Blend results"), 30.));
         if out.trips.is_some() {
@@ -195,8 +218,23 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                     },
                 );
             }
+            compare_clicked = ui
+                .button(lang.pick("Bandingkan", "Compare"))
+                .on_hover_text(lang.pick(
+                    "Bandingkan dengan target lain pada stok yang sama.",
+                    "Compare another target using the same stock.",
+                ))
+                .clicked();
         });
     });
+    if compare_clicked {
+        if app.reference.is_some() {
+            app.page = Page::Compare;
+        } else {
+            app.start_comparison();
+        }
+        return;
+    }
     if let Some(message) = &app.export_notice {
         ui.label(message);
     }

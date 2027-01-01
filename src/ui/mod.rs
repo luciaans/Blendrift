@@ -214,7 +214,7 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
             app.output.is_some(),
         ),
     ] {
-        let active = app.page == page;
+        let active = app.page == page || (page == Page::Result && app.page == Page::Compare);
         let color = if active { PEACH } else { PALE };
         let mut button = Button::new((
             RichText::new(icon).size(16.).color(color),
@@ -366,7 +366,7 @@ pub fn draw(ui: &mut Ui, app: &mut App) {
                 .show(ui, |ui| match app.page {
                     Page::Data => data::show(ui, app),
                     Page::Target => target::show(ui, app),
-                    Page::Result => result::show(ui, app),
+                    Page::Result | Page::Compare => result::show(ui, app),
                 });
         });
 }
