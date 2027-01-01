@@ -73,8 +73,16 @@ pub(super) fn show(ui: &mut Ui, lang: Language, piles: &[Stockpile], a: &Output,
             .show(ui, |ui| {
                 ui.label(bold("Parameter", 14.));
                 for heading in [
-                    lang.pick("A · Acuan", "A · Reference"),
-                    lang.pick("B · Baru", "B · New"),
+                    if a.maximum {
+                        lang.pick("A · Maksimum", "A · Maximum")
+                    } else {
+                        lang.pick("A · Acuan", "A · Reference")
+                    },
+                    if b.maximum {
+                        lang.pick("B · Maksimum", "B · Maximum")
+                    } else {
+                        lang.pick("B · Baru", "B · New")
+                    },
                     lang.pick("Selisih B − A", "Change B − A"),
                 ] {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

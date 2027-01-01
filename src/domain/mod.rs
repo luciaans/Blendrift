@@ -8,7 +8,7 @@ mod validate;
 pub use blend::blend;
 pub use diagnose::gaps;
 pub use model::*;
-pub use optimize::optimize;
+pub use optimize::{maximum, optimize};
 pub use trips::{trip_count, trips};
 pub use validate::validate;
 

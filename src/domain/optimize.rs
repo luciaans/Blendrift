@@ -1,6 +1,35 @@
 use super::{BlendResult, EPS, Error, Parameter, Stockpile, Target, blend, diagnose, validate};
 use good_lp::{Expression, ResolutionError, Solution, SolverModel, microlp, variable, variables};
 
+#[derive(PartialEq)]
+pub(super) enum Goal {
+    Fixed,
+    Maximum,
+    Diagnose,
+}
+
+/// Maximum wet mass before trip rounding. Only the quality limits and margins are used.
+pub fn maximum(piles: &[Stockpile], limits: &Target) -> Result<BlendResult, Error> {
+    validate(piles)?;
+    let stock = piles.iter().map(|p| p.tonase_basah_t).sum::<f64>();
+    if stock == 0. {
+        return Err(Error::Invalid("Tidak ada stok tersedia"));
+    }
+    let target = Target {
+        wet_t: stock,
+        ..*limits
+    };
+    target.validate()?;
+    if !(stock * 100.).is_finite() {
+        return Err(Error::Invalid("Target tonase di luar rentang hitung"));
+    }
+    let result = solve(piles, &target, Goal::Maximum)?;
+    if !diagnose::gaps(&target, result.quality).is_empty() {
+        return Err(Error::Invalid("Hasil solver melewati toleransi mutu"));
+    }
+    Ok(result)
+}
+
 pub fn optimize(piles: &[Stockpile], target: &Target) -> Result<BlendResult, Error> {
     validate(piles)?;
     target.validate()?;
@@ -17,7 +46,7 @@ pub fn optimize(piles: &[Stockpile], target: &Target) -> Result<BlendResult, Err
         wet_t: target.wet_t.min(stock),
         ..*target
     };
-    match solve(piles, &feasible_target, false) {
+    match solve(piles, &feasible_target, Goal::Fixed) {
         Err(Error::Solver(ResolutionError::Infeasible)) => {
             Err(diagnose::diagnose(piles, &feasible_target))
         }
@@ -31,7 +60,7 @@ pub fn optimize(piles: &[Stockpile], target: &Target) -> Result<BlendResult, Err
 pub(super) fn solve(
     piles: &[Stockpile],
     target: &Target,
-    elastic: bool,
+    goal: Goal,
 ) -> Result<BlendResult, Error> {
     let mut vars = variables!();
     // Di bawah satu ton, gunakan porsi target agar toleransi absolut solver
@@ -42,8 +71,14 @@ pub(super) fn solve(
         .iter()
         .map(|p| vars.add(variable().bounds(0.0..=p.tonase_basah_t.min(target.wet_t) / unit)))
         .collect();
-    let mut constraints = vec![x.iter().copied().sum::<Expression>().eq(demand)];
-    let mut objective = Expression::default();
+    let total = x.iter().copied().sum::<Expression>();
+    let mut constraints = Vec::new();
+    let mut objective = if goal == Goal::Maximum {
+        -total
+    } else {
+        constraints.push(total.eq(demand));
+        Expression::default()
+    };
     for (param, limit) in target.limits() {
         let mut violation: Expression = piles
             .iter()
@@ -57,13 +92,13 @@ pub(super) fn solve(
                 amount * (basis * param.excess(p.quality(), limit))
             })
             .sum();
-        if elastic {
+        if goal == Goal::Diagnose {
             let slack = vars.add(variable().min(0.));
             // Batas nol memakai satu poin persen sebagai skala.
             let scale = if limit == 0. { 1. } else { limit };
             objective += slack * (1. / (demand * scale));
             violation -= slack;
-        } else if param == Parameter::Al {
+        } else if goal == Goal::Fixed && param == Parameter::Al {
             objective -= violation.clone();
         }
         constraints.push(violation.leq(0.));
@@ -81,8 +116,13 @@ pub(super) fn solve(
         }
         amounts.push(amount.clamp(0., p.tonase_basah_t));
     }
+    if goal == Goal::Maximum && amounts.iter().all(|&x| x == 0.) {
+        return Err(Error::Invalid(
+            "Tidak ada campuran positif yang memenuhi batas mutu dan margin",
+        ));
+    }
     let result = blend(piles, &amounts)?;
-    if (result.wet_t - target.wet_t).abs() > EPS * unit {
+    if goal != Goal::Maximum && (result.wet_t - target.wet_t).abs() > EPS * unit {
         return Err(Error::Invalid("Hasil solver melewati toleransi tonase"));
     }
     Ok(result)

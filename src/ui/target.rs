@@ -3,6 +3,8 @@ use blendrift::domain::{Quality, Target};
 
 #[derive(Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Form {
+    #[serde(default)]
+    pub maximum: bool,
     pub wet: String,
     pub limits: [String; 4],
     pub margins: [String; 4],
@@ -45,7 +47,12 @@ impl Form {
             Ok(v)
         };
         let target = Target {
-            wet_t: number(lang, &self.wet, lang.pick("Tonase", "Tonnage"))?,
+            // In maximum mode the solver supplies wet tonnage from the allocation.
+            wet_t: if self.maximum {
+                0.
+            } else {
+                number(lang, &self.wet, lang.pick("Tonase", "Tonnage"))?
+            },
             al_min: number(lang, &self.limits[0], "Al₂O₃")?,
             si_max: number(lang, &self.limits[1], "R-SiO₂")?,
             fe_max: optional(&self.limits[2], "Fe₂O₃")?,
@@ -92,8 +99,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
             ui,
             lang.pick("Target campuran", "Blend target"),
             lang.pick(
-                "Isi tonase dan batas mutu. Gunakan titik untuk desimal.",
-                "Enter tonnage and quality limits. Use a decimal point.",
+                "Pilih cara menghitung tonase dan isi batas mutu. Gunakan titik untuk desimal.",
+                "Choose a tonnage mode and enter quality limits. Use a decimal point.",
             ),
         );
     }
@@ -101,15 +108,43 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     let mut changed = false;
     card(ui).show(ui, |ui| {
         ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            changed |= ui
+                .selectable_value(
+                    &mut f.maximum,
+                    false,
+                    lang.pick("Target tetap", "Fixed target"),
+                )
+                .changed();
+            changed |= ui
+                .selectable_value(
+                    &mut f.maximum,
+                    true,
+                    lang.pick("Tonase maksimum", "Maximum tonnage"),
+                )
+                .changed();
+        });
         ui.spacing_mut().text_edit_width = (ui.available_width() - 12.) / 2. - 20.;
         ui.columns(2, |cols| {
-            cols[0].label(bold(lang.pick("Tonase basah (t)", "Wet tonnage (t)"), 15.));
-            changed |= field(
-                &mut cols[0],
-                &mut f.wet,
-                lang.pick("Wajib", "Required"),
-                lang.pick("Tonase basah", "Wet tonnage"),
-            );
+            if f.maximum {
+                let stock: f64 = app.piles.iter().map(|p| p.tonase_basah_t).sum();
+                cols[0].label(bold(
+                    format!("{}   {stock:.2} t", lang.pick("Stok basah", "Wet stock")),
+                    15.,
+                ));
+                cols[0].weak(lang.pick(
+                    "Maksimum dihitung sebelum pembulatan rit.",
+                    "Maximum is calculated before trip rounding.",
+                ));
+            } else {
+                cols[0].label(bold(lang.pick("Tonase basah (t)", "Wet tonnage (t)"), 15.));
+                changed |= field(
+                    &mut cols[0],
+                    &mut f.wet,
+                    lang.pick("Wajib", "Required"),
+                    lang.pick("Tonase basah", "Wet tonnage"),
+                );
+            }
             cols[1].label(bold(
                 lang.pick("Kapasitas truk (t)", "Truck capacity (t)"),
                 15.,
@@ -197,6 +232,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let action = if app.reference.is_some() {
                 lang.pick("Bandingkan A dan B", "Compare A and B")
+            } else if app.form.maximum {
+                lang.pick("Hitung maksimum   →", "Calculate maximum   →")
             } else {
                 lang.pick("Hitung campuran   →", "Calculate blend   →")
             };

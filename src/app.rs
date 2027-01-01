@@ -275,11 +275,20 @@ impl App {
     }
 
     fn solve(&self) -> Result<Output, String> {
-        let (target, capacity) = self.form.parse(self.lang)?;
-        let blend = domain::optimize(&self.piles, &target)
-            .map_err(|e| ui::result::explain(e, self.lang))?;
+        let (mut target, capacity) = self.form.parse(self.lang)?;
+        let maximum = self.form.maximum;
+        let blend = if maximum {
+            domain::maximum(&self.piles, &target)
+        } else {
+            domain::optimize(&self.piles, &target)
+        }
+        .map_err(|e| ui::result::explain(e, self.lang))?;
+        if maximum {
+            target.wet_t = blend.wet_t;
+        }
         let trips = capacity.map(|c| domain::trips(&self.piles, &target, &blend.amounts, c));
         Ok(Output {
+            maximum,
             target,
             blend,
             capacity,
@@ -326,6 +335,45 @@ mod tests {
         app.form.limits[0] = "47".into();
         app.form.limits[1] = "6".into();
         app
+    }
+
+    #[test]
+    fn maksimum_proyek_riwayat_dan_perbandingan() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "blendrift-max-{}",
+            time::OffsetDateTime::now_utc().unix_timestamp_nanos()
+        ));
+        std::fs::create_dir(&dir)?;
+        let path = dir.join("max.blendrift");
+        let mut app = App::default();
+        app.open_project(Path::new("samples/Maximum.blendrift"))?;
+        app.save_project(&path)?;
+        app.open_project(&path)?;
+        assert!(app.form.maximum);
+        app.calculate_and_record(Some(&dir));
+        let history = crate::history::History::load(Some(&dir));
+        let entry = history
+            .entries
+            .first()
+            .and_then(Option::as_ref)
+            .ok_or("missing maximum")?;
+        assert!(entry.output.maximum);
+        assert_eq!(entry.output.target.wet_t, 1562.5);
+        assert!(
+            matches!(&entry.output.trips, Some(Ok(plan)) if plan.counts == [33,19] && !plan.passed)
+        );
+        app.start_comparison();
+        app.form.maximum = false;
+        app.form.wet = "1000".into();
+        app.calculate();
+        assert!(app.page == Page::Compare && app.output.as_ref().is_some_and(|b| !b.maximum));
+        app.restore_reference();
+        assert!(app.form.maximum && app.output.as_ref().is_some_and(|a| a.maximum));
+        for file in std::fs::read_dir(&dir)? {
+            std::fs::remove_file(file?.path())?;
+        }
+        std::fs::remove_dir(dir)?;
+        Ok(())
     }
 
     #[test]

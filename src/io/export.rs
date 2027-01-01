@@ -255,7 +255,11 @@ fn summary(
     for (col, label, val) in [
         (
             0,
-            lang.pick("Target basah (t)", "Wet target (t)"),
+            if out.maximum {
+                lang.pick("Maks. basah (t)", "Wet maximum (t)")
+            } else {
+                lang.pick("Target basah (t)", "Wet target (t)")
+            },
             Some(t.wet_t),
         ),
         (2, lang.pick("Truk (t/rit)", "Truck (t/trip)"), out.capacity),
@@ -492,6 +496,14 @@ fn summary(
         17,
         lang.pick("03    Dasar perhitungan", "03    Calculation basis"),
     )?;
+    if out.maximum {
+        s.write_string_with_format(21, 0, lang.pick("Tonase maksimum", "Maximum tonnage"), &band(21).set_bold())?
+            .merge_range(21, 1, 21, 7, lang.pick(
+                "Maksimum dihitung sebelum pembulatan rit. Periksa kembali mutu dan tonase daftar muat.",
+                "The maximum is calculated before trip rounding. Check loading plan quality and tonnage separately."
+            ), &band(21).set_font_size(10).set_text_wrap())?
+            .set_row_height(21, 24)?;
+    }
     for (row, label, detail) in [
         (
             18,

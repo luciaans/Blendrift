@@ -78,10 +78,13 @@ pub struct Entry {
 impl Entry {
     fn read(path: &Path) -> Option<Self> {
         let r: Record = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
-        let (target, capacity) = r.form.parse(Language::Id).ok()?;
-        target.validate().ok()?;
+        let (mut target, capacity) = r.form.parse(Language::Id).ok()?;
         // Reuse the saved allocation. Another optimal solution may have different amounts.
         let blend = domain::blend(&r.piles, &r.amounts).ok()?;
+        if r.form.maximum {
+            target.wet_t = blend.wet_t;
+        }
+        target.validate().ok()?;
         if (blend.wet_t - target.wet_t).abs() > 1e-6
             || !domain::gaps(&target, blend.quality).is_empty()
         {
@@ -101,6 +104,7 @@ impl Entry {
             piles: r.piles,
             show_trips: plan.is_some(),
             output: Output {
+                maximum: r.form.maximum,
                 target,
                 capacity,
                 blend,

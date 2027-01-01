@@ -38,6 +38,7 @@ impl Report {
         let blend = domain::optimize(piles, &target)?;
         let trips = capacity.map(|c| domain::trips(piles, &target, &blend.amounts, c));
         let out = Output {
+            maximum: false,
             target,
             blend,
             capacity,
@@ -56,6 +57,39 @@ impl Drop for Report {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
     }
+}
+
+#[test]
+fn laporan_maksimum_sebelum_rit() -> TestResult {
+    let piles = import("samples/stockpile.csv")?;
+    let mut target = Target {
+        wet_t: 0.,
+        al_min: 48.,
+        si_max: 6.,
+        fe_max: None,
+        water_max: None,
+        margin: Quality::default(),
+    };
+    let blend = domain::maximum(&piles, &target)?;
+    target.wet_t = blend.wet_t;
+    let out = Output {
+        maximum: true,
+        target,
+        trips: Some(domain::trips(&piles, &target, &blend.amounts, 30.)),
+        capacity: Some(30.),
+        blend,
+    };
+    let report =
+        Report(std::env::temp_dir().join(format!("blendrift-max-{}.xlsx", std::process::id())));
+    blendrift::io::export_in(&report.0, &piles, &out, blendrift::Language::En)?;
+    let mut book: Xlsx<_> = open_workbook(&report.0)?;
+    assert_eq!(book.sheet_names(), ["Data", "Summary", "Optimization"]);
+    let sheet = book.worksheet_range("Summary")?;
+    assert_eq!(sheet[(3, 0)], "Wet maximum (t)");
+    assert_eq!(sheet[(3, 1)], 1562.5);
+    assert_eq!(sheet[(3, 5)], 1560.);
+    assert_eq!(sheet[(21, 0)], "Maximum tonnage");
+    Ok(())
 }
 
 #[test]
@@ -169,6 +203,7 @@ fn file_tidak_ditimpa() -> TestResult {
         margin: Quality::default(),
     };
     let out = Output {
+        maximum: false,
         target,
         blend: domain::optimize(&piles, &target)?,
         capacity: None,

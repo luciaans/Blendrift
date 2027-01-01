@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "piles": [
+    {
+      "id": "A", "nama": "Stockpile A", "tonase_basah_t": 1000,
+      "kadar_air_pct": 10, "al2o3_pct": 50, "rsio2_pct": 4, "fe2o3_pct": 10
+    },
+    {
+      "id": "B", "nama": "Stockpile B", "tonase_basah_t": 1000,
+      "kadar_air_pct": 20, "al2o3_pct": 44, "rsio2_pct": 7, "fe2o3_pct": 12
+    }
+  ],
+  "form": {
+    "maximum": true,
+    "wet": "",
+    "limits": ["48", "6", "", ""],
+    "margins": ["", "", "", ""],
+    "truck": "30"
+  }
+}

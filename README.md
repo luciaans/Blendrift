@@ -63,6 +63,12 @@ Cargo downloads dependencies on the first build. Once built, Blendrift runs offl
 
 Truck capacity is optional. Leave it blank to calculate a continuous blend only. If you edit stock or targets after a calculation, run the calculation again before exporting.
 
+## Find the maximum wet tonnage
+
+This mode is available in the development build. Open [Maximum.blendrift](samples/Maximum.blendrift), select **Target**, and choose **Calculate maximum**. For your own data, select **Maximum tonnage** and enter the grade limits and margins. Blendrift maximizes wet mass across the available stock before rounding to truckloads.
+
+With a 48% alumina minimum, the example can use 1,000 t of A and 562.5 t of B. That leaves 437.5 t of B in stock. At 30 t per truck, the rounded allocation of 33 trips from A and 19 from B yields 47.97% alumina. This loading plan fails even though the continuous blend meets the limit. The maximum applies to continuous allocations only.
+
 ## Prepare lab data
 
 Select **Get template** on the Data page or copy the sample below. Use a comma-separated UTF-8 CSV file or the first worksheet of an Excel `.xlsx` workbook. Keep the seven header names exactly as shown, even when using the English interface. The columns may appear in any order.

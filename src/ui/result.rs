@@ -248,15 +248,32 @@ pub(super) fn details(
     out: &domain::Output,
     show_trips: bool,
 ) {
+    if out.maximum {
+        let stock: f64 = piles.iter().map(|p| p.tonase_basah_t).sum();
+        let remaining = stock - out.blend.wet_t;
+        ui.label(bold(
+            format!(
+                "{}   {:.2} t    ·    {}   {remaining:.2} t",
+                lang.pick("Maksimum sebelum rit", "Maximum before rounding"),
+                out.blend.wet_t,
+                lang.pick("Sisa stok sebelum rit", "Stock left before rounding")
+            ),
+            16.,
+        ));
+    }
     let plan = match &out.trips {
         Some(Ok(plan)) if show_trips => Some(plan),
-        Some(Err(e)) if show_trips => {
+        Some(Err(e)) if show_trips || out.maximum => {
             ui.label(format!(
                 "⚠  {} {}",
                 lang.pick("Daftar muat tidak tersedia.", "Loading plan unavailable."),
                 lang.domain_error(e)
             ));
-            return;
+            if !out.maximum {
+                return;
+            }
+            ui.weak(lang.pick("Hasil optimasi sebelum rit", "Optimization before rounding"));
+            None
         }
         _ => None,
     };

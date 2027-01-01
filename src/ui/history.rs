@@ -70,7 +70,12 @@ pub fn show(ui: &mut Ui, lang: Language, history: &mut History) {
                         ui.add(Label::new(RichText::new(&entry.source).weak()).truncate())
                             .on_hover_text(&entry.source);
                     });
-                    ui.label(format!("Target  {:.2} t", out.target.wet_t));
+                    let mode = if out.maximum {
+                        lang.pick("Maksimum", "Maximum")
+                    } else {
+                        "Target"
+                    };
+                    ui.label(format!("{mode}  {:.2} t", out.target.wet_t));
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         let label = if entry.expanded {
                             lang.pick("Tutup", "Close")

@@ -24,6 +24,52 @@ fn displayed(value: f64, expected: f64) {
 }
 
 #[test]
+fn maksimum_stok_dan_batas_mutu() -> TestResult {
+    let piles = data()?;
+    let mut t = target();
+    assert_eq!(maximum(&piles, &t)?.amounts, [1000., 1000.]);
+    t.al_min = 48.;
+    // 900 dry tonnes of A carry 2 points of surplus. B costs 4 points per dry tonne.
+    let result = maximum(&piles, &t)?;
+    assert_abs_diff_eq!(result.wet_t, 1562.5, epsilon = 1e-6);
+    assert_abs_diff_eq!(result.amounts[1], 562.5, epsilon = 1e-6);
+    assert_abs_diff_eq!(result.quality.al, 48., epsilon = 1e-6);
+    t.wet_t = result.wet_t + 0.01;
+    assert!(matches!(optimize(&piles, &t), Err(Error::Infeasible(_))));
+    t = target();
+    t.margin.al = 0.5;
+    assert_abs_diff_eq!(
+        maximum(&piles, &t)?.wet_t,
+        1000. + 900. * 2.5 / (3.5 * 0.8),
+        epsilon = 1e-6
+    );
+    t = target();
+    t.si_max = 5.;
+    assert_abs_diff_eq!(maximum(&piles, &t)?.wet_t, 1562.5, epsilon = 1e-6);
+    t.fe_max = Some(10.5);
+    assert_abs_diff_eq!(maximum(&piles, &t)?.wet_t, 1375., epsilon = 1e-6);
+    t.water_max = Some(12.);
+    assert_abs_diff_eq!(maximum(&piles, &t)?.wet_t, 1250., epsilon = 1e-6);
+    Ok(())
+}
+
+#[test]
+fn maksimum_tanpa_campuran_dan_stok_kecil() -> TestResult {
+    let mut piles = data()?;
+    let mut t = target();
+    t.al_min = 51.;
+    assert!(maximum(&piles, &t).is_err());
+    t.al_min = 50.;
+    piles[0].tonase_basah_t = 0.001;
+    piles[1].tonase_basah_t = 0.002;
+    assert_abs_diff_eq!(maximum(&piles, &t)?.wet_t, 0.001, epsilon = 1e-12);
+    piles[0].tonase_basah_t = 0.;
+    piles[1].tonase_basah_t = 0.;
+    assert!(maximum(&piles, &t).is_err());
+    Ok(())
+}
+
+#[test]
 fn ambil_semua() -> TestResult {
     let r = blend(&data()?, &[1000., 1000.])?;
     displayed(r.quality.al, 47.18);

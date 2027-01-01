@@ -11,7 +11,7 @@ pub fn gaps(target: &Target, q: Quality) -> Vec<(Parameter, f64)> {
 }
 
 pub(super) fn diagnose(piles: &[Stockpile], target: &Target) -> Error {
-    match solve(piles, target, true) {
+    match solve(piles, target, super::optimize::Goal::Diagnose) {
         Ok(result) => Error::Infeasible(gaps(target, result.quality)),
         Err(err) => err,
     }

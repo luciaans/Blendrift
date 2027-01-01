@@ -93,6 +93,10 @@ fn english(reason: &str) -> &str {
         }
         "Target tonase harus positif dan hingga" => "Target tonnage must be positive and finite",
         "Target tonase di luar rentang hitung" => "Target tonnage is out of range",
+        "Tidak ada stok tersedia" => "No stock available",
+        "Tidak ada campuran positif yang memenuhi batas mutu dan margin" => {
+            "No positive tonnage meets the quality limits and margins"
+        }
         "Batas, margin, dan batas setelah margin harus 0–100" => {
             "Limits, margins and adjusted limits must be between 0 and 100"
         }

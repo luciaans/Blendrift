@@ -93,6 +93,7 @@ pub struct TripPlan {
 
 #[derive(Debug)]
 pub struct Output {
+    pub maximum: bool,
     pub target: Target,
     pub blend: BlendResult,
     pub capacity: Option<f64>,
