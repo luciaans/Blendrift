@@ -9,9 +9,10 @@
 Plan a blend from stockpile assays, check grades after rounding to full truckloads,<br>
 and export the loading plan to Excel.
 
-[![MIT License](https://img.shields.io/badge/License-MIT-B6531B?style=for-the-badge)](LICENSE)
+[![Blendrift version](https://img.shields.io/badge/dynamic/toml?url=https%3A%2F%2Fraw.githubusercontent.com%2Fluciaans%2FBlendrift%2Fmain%2FCargo.toml&query=%24.package.version&label=Version&color=B6531B&style=for-the-badge)](Cargo.toml)
 [![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%2F%2011-162729?style=for-the-badge)](#build-on-windows)
 [![Rust and egui](https://img.shields.io/badge/Rust-egui-162729?style=for-the-badge&logo=rust&logoColor=FFB374)](Cargo.toml)
+[![MIT License](https://img.shields.io/badge/License-MIT-162729?style=for-the-badge)](LICENSE)
 
 [Build on Windows](#build-on-windows) · [Run the example](#plan-your-first-blend) · [Prepare lab data](#prepare-lab-data) · [Compare scenarios](#compare-two-scenarios) · [Calculation method](#calculation-method)
 
