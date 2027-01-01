@@ -83,6 +83,7 @@ impl Basis {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Target {
+    pub tolerance_pct: Option<f64>,
     pub basis: Basis,
     pub tonnes: f64,
     pub al_min: f64,
@@ -111,7 +112,38 @@ impl Parameter {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tonnage {
+    Short,
+    Within,
+    Over,
+}
+
 impl Target {
+    pub fn range(&self) -> Option<(f64, f64)> {
+        let allowance = self.tonnes * (self.tolerance_pct? / 100.);
+        Some((self.tonnes - allowance, self.tonnes + allowance))
+    }
+
+    pub fn tonnage(&self, blend: &BlendResult) -> Option<Tonnage> {
+        let (low, high) = self.range()?;
+        let mass = self.basis.mass(blend);
+        Some(if mass < low - super::EPS {
+            Tonnage::Short
+        } else if mass > high + super::EPS {
+            Tonnage::Over
+        } else {
+            Tonnage::Within
+        })
+    }
+
+    pub fn accepts(&self, plan: &TripPlan) -> bool {
+        plan.passed
+            && self
+                .tonnage(&plan.blend)
+                .is_none_or(|s| s == Tonnage::Within)
+    }
+
     pub fn limits(&self) -> impl Iterator<Item = (Parameter, f64)> {
         use Parameter::*;
         [

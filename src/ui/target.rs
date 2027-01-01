@@ -4,6 +4,8 @@ use blendrift::domain::{Basis, Quality, Target};
 #[derive(Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Form {
     #[serde(default)]
+    pub tolerance: String,
+    #[serde(default)]
     pub basis: Basis,
     #[serde(default)]
     pub dry: String,
@@ -53,6 +55,14 @@ impl Form {
             Ok(v)
         };
         let target = Target {
+            tolerance_pct: if self.maximum {
+                None
+            } else {
+                optional(
+                    &self.tolerance,
+                    lang.pick("Toleransi tonase", "Tonnage tolerance"),
+                )?
+            },
             // In maximum mode the solver supplies wet tonnage from the allocation.
             basis: self.basis,
             tonnes: if self.maximum {
@@ -177,8 +187,9 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 .changed();
         });
         let dry = f.basis == Basis::Dry;
-        ui.spacing_mut().text_edit_width = (ui.available_width() - 12.) / 2. - 20.;
-        ui.columns(2, |cols| {
+        let columns = if f.maximum { 2 } else { 3 };
+        ui.spacing_mut().text_edit_width = (ui.available_width() + 12.) / columns as f32 - 32.;
+        ui.columns(columns, |cols| {
             if f.maximum {
                 let stock: f64 = app
                     .piles
@@ -209,6 +220,14 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                     if dry { &mut f.dry } else { &mut f.wet },
                     lang.pick("Wajib", "Required"),
                     label,
+                );
+                let tolerance = lang.pick("Toleransi tonase (±%)", "Tonnage tolerance (±%)");
+                cols[2].label(bold(tolerance, 15.));
+                changed |= field(
+                    &mut cols[2],
+                    &mut f.tolerance,
+                    lang.pick("Opsional", "Optional"),
+                    tolerance,
                 );
             }
             cols[1].label(bold(

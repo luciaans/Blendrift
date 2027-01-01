@@ -61,6 +61,12 @@ impl Target {
         if !self.tonnes.is_finite() || self.tonnes <= 0. {
             return Err(Error::Invalid("Target tonase harus positif dan hingga"));
         }
+        if self
+            .tolerance_pct
+            .is_some_and(|v| !(0.0..=100.).contains(&v))
+        {
+            return Err(Error::Invalid("Toleransi tonase harus 0–100%"));
+        }
         let m = self.margin;
         if [self.al_min, self.si_max, m.al, m.si, m.fe, m.water]
             .into_iter()

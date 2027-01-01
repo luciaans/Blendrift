@@ -118,6 +118,7 @@ pub fn export_in(
     };
     if piles.is_empty()
         || domain::validate(piles).is_err()
+        || out.target.validate().is_err()
         || !valid(&out.blend)
         || plan.is_some_and(|p| p.counts.len() != piles.len() || !valid(&p.blend))
     {
@@ -162,7 +163,7 @@ pub fn export_in(
 
     summary(lang, book.add_worksheet(), piles, out)?;
     allocation(lang, book.add_worksheet(), piles, &out.blend, None, out)?;
-    if let Some(p) = plan.filter(|p| p.passed) {
+    if let Some(p) = plan.filter(|p| out.target.accepts(p)) {
         allocation(
             lang,
             book.add_worksheet(),
@@ -301,7 +302,10 @@ fn summary(
         ),
         (6, lang.pick("Selisih (t)", "Difference (t)"), Some(delta)),
     ] {
-        let bg = if col == 6 && delta.abs() > 1e-6 {
+        let bg = if col == 6
+            && t.tonnage(final_blend)
+                .map_or(delta.abs() > 1e-6, |s| s != domain::Tonnage::Within)
+        {
             0xFFE2C8
         } else if col % 4 == 0 {
             0xE3ECEA
@@ -490,6 +494,7 @@ fn summary(
             lang.pick("Daftar muat tidak tersedia.", "Loading plan unavailable."),
             lang.domain_error(e)
         ),
+        Some(Ok(p)) if t.tolerance_pct.is_some() => lang.tolerance_note(&t, p).unwrap_or_default(),
         Some(Ok(p)) if !p.passed => lang
             .pick(
                 "Mutu setelah pembulatan tidak lolos. Jangan gunakan hasil rit untuk pemuatan.",
@@ -532,7 +537,20 @@ fn summary(
         17,
         lang.pick("03    Dasar perhitungan", "03    Calculation basis"),
     )?;
-    if out.maximum {
+    if let Some(pct) = t.tolerance_pct {
+        s.write_string_with_format(
+            21,
+            0,
+            lang.pick("Toleransi tonase", "Tonnage tolerance"),
+            &band(21).set_bold(),
+        )?
+        .write_number_with_format(
+            21,
+            1,
+            pct / 100.,
+            &band(21).set_num_format("0.00####%"),
+        )?;
+    } else if out.maximum {
         s.write_string_with_format(21, 0, lang.pick("Tonase maksimum", "Maximum tonnage"), &band(21).set_bold())?
             .merge_range(21, 1, 21, 7, lang.pick(
                 "Maksimum dihitung sebelum alokasi rit. Periksa kembali mutu dan tonase daftar muat.",

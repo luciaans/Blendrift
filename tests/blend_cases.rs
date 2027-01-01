@@ -10,6 +10,7 @@ fn data() -> Result<Vec<Stockpile>, blendrift::io::ImportError> {
 
 fn target() -> Target {
     Target {
+        tolerance_pct: None,
         basis: Basis::Wet,
         tonnes: 1000.,
         al_min: 47.,
@@ -18,6 +19,38 @@ fn target() -> Target {
         water_max: None,
         margin: Quality::default(),
     }
+}
+
+#[test]
+fn toleransi_tonase() -> TestResult {
+    let mut t = Target {
+        tonnes: 10000.,
+        tolerance_pct: Some(0.5),
+        ..target()
+    };
+    let mut b = blend(&data()?, &[500., 500.])?;
+    for (mass, status) in [
+        (9930., Tonnage::Short),
+        (9949.9999, Tonnage::Short),
+        (9950., Tonnage::Within),
+        (9990., Tonnage::Within),
+        (10020., Tonnage::Within),
+        (10050., Tonnage::Within),
+        (10050.0001, Tonnage::Over),
+        (10080., Tonnage::Over),
+    ] {
+        b.wet_t = mass;
+        assert_eq!(t.tonnage(&b), Some(status));
+    }
+    t.basis = Basis::Dry;
+    t.tonnes = 850.;
+    t.tolerance_pct = Some(0.);
+    assert_eq!(t.tonnage(&b), Some(Tonnage::Within));
+    for invalid in [-1., 100.1, f64::NAN, f64::INFINITY] {
+        t.tolerance_pct = Some(invalid);
+        assert!(t.validate().is_err());
+    }
+    Ok(())
 }
 
 fn displayed(value: f64, expected: f64) {
@@ -110,6 +143,7 @@ fn rit_utuh_desimal() -> TestResult {
 fn rit_utuh_sandai_sesuai_enumerasi() -> TestResult {
     let p = blendrift::io::import("samples/sandai.csv")?;
     let t = Target {
+        tolerance_pct: None,
         basis: Basis::Wet,
         tonnes: 2100.,
         al_min: 50.,
@@ -179,6 +213,7 @@ fn batas_ambil_terkunci_dan_stok_dikecualikan() -> TestResult {
 fn dmt_tetap_dan_rit_terdekat() -> TestResult {
     let piles = data()?;
     let t = Target {
+        tolerance_pct: None,
         basis: Basis::Dry,
         tonnes: 850.,
         ..target()
@@ -206,6 +241,7 @@ fn dmt_tetap_dan_rit_terdekat() -> TestResult {
 fn dmt_maksimum_stok_dan_batas() -> TestResult {
     let piles = data()?;
     let t = Target {
+        tolerance_pct: None,
         basis: Basis::Dry,
         tonnes: 1800.,
         al_min: 48.,
@@ -474,6 +510,7 @@ fn sandai_mutu_setelah_pembulatan_rit() -> TestResult {
     let p = blendrift::io::import("samples/sandai.csv")?;
     for (margin, passed) in [(0., false), (0.05, true)] {
         let t = Target {
+            tolerance_pct: None,
             basis: Basis::Wet,
             tonnes: 2100.,
             al_min: 50.,

@@ -53,6 +53,9 @@ pub fn show(ui: &mut Ui, lang: Language, history: &mut History) {
         };
         let out = &entry.output;
         let status = match &out.trips {
+            Some(Ok(p)) if p.passed && !out.target.accepts(p) => {
+                lang.pick("⚠  Tonase gagal", "⚠  Outside tolerance")
+            }
             Some(Ok(p)) if p.optimized && p.passed => {
                 lang.pick("✓  Rit optimal", "✓  Optimal trips")
             }

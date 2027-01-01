@@ -11,6 +11,38 @@ pub enum Language {
 }
 
 impl Language {
+    pub fn tolerance_note(
+        self,
+        target: &crate::domain::Target,
+        plan: &crate::domain::TripPlan,
+    ) -> Option<String> {
+        let (low, high) = target.range()?;
+        Some(format!(
+            "{}  ·  ±{}%  ({low:.2} – {high:.2} {})  ·  {}",
+            self.tonnage(target.tonnage(&plan.blend)?),
+            target.tolerance_pct?,
+            target.basis.unit(),
+            self.loading(target.accepts(plan))
+        ))
+    }
+
+    fn tonnage(self, status: crate::domain::Tonnage) -> &'static str {
+        use crate::domain::Tonnage::*;
+        match status {
+            Short => self.pick("Tonase kurang", "Below tolerance"),
+            Within => self.pick("Tonase lolos", "Within tolerance"),
+            Over => self.pick("Tonase berlebih", "Above tolerance"),
+        }
+    }
+
+    fn loading(self, accepted: bool) -> &'static str {
+        if accepted {
+            self.pick("Rencana muat lolos", "Loading plan passed")
+        } else {
+            self.pick("Rencana muat gagal", "Loading plan failed")
+        }
+    }
+
     pub fn pick<'a>(self, id: &'a str, en: &'a str) -> &'a str {
         match self {
             Self::Id => id,
@@ -104,6 +136,7 @@ fn english(reason: &str) -> &str {
         "Tonase campuran nol atau di luar rentang hitung" => {
             "Blend tonnage is zero or out of range"
         }
+        "Toleransi tonase harus 0–100%" => "Tonnage tolerance must be 0–100%",
         "Target tonase harus positif dan hingga" => "Target tonnage must be positive and finite",
         "Target tonase di luar rentang hitung" => "Target tonnage is out of range",
         "Tidak ada kombinasi rit utuh yang memenuhi stok dan batas mutu" => {

@@ -165,7 +165,9 @@ impl App {
         domain::validate(&self.piles).map_err(|e| self.lang.domain_error(&e))?;
         let bytes = serde_json::to_vec_pretty(&Project {
             // Older builds must not silently ignore mandatory take limits.
-            version: if self.form.basis == domain::Basis::Dry {
+            version: if !self.form.tolerance.trim().is_empty() {
+                4
+            } else if self.form.basis == domain::Basis::Dry {
                 3
             } else if self.piles.iter().any(Stockpile::has_limits) {
                 2
@@ -220,7 +222,9 @@ impl App {
                 "Invalid or damaged project file.",
             )
         })?;
-        let supported = if project.form.basis == domain::Basis::Dry {
+        let supported = if !project.form.tolerance.trim().is_empty() {
+            project.version == 4
+        } else if project.form.basis == domain::Basis::Dry {
             project.version == 3
         } else {
             project.version == 1
@@ -362,6 +366,35 @@ mod tests {
         app.form.limits[0] = "47".into();
         app.form.limits[1] = "6".into();
         app
+    }
+
+    #[test]
+    fn toleransi_proyek_dan_riwayat() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "blendrift-tolerance-{}",
+            time::OffsetDateTime::now_utc().unix_timestamp_nanos()
+        ));
+        std::fs::create_dir(&dir)?;
+        let file = dir.join("tolerance.blendrift");
+        let mut app = example();
+        app.form.truck = "30".into();
+        app.form.tolerance = "0.5".into();
+        app.save_project(&file)?;
+        app.open_project(&file)?;
+        app.calculate_and_record(Some(&dir));
+        let history = crate::history::History::load(Some(&dir));
+        let out = &history
+            .entries
+            .first()
+            .and_then(Option::as_ref)
+            .ok_or("missing history")?
+            .output;
+        assert_eq!(out.target.tolerance_pct, Some(0.5));
+        assert!(matches!(&out.trips, Some(Ok(p)) if p.passed && !out.target.accepts(p)));
+        app.form.maximum = true;
+        assert_eq!(app.solve()?.target.tolerance_pct, None);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
     }
 
     #[test]

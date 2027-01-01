@@ -60,6 +60,11 @@ pub(super) fn show(ui: &mut Ui, lang: Language, piles: &[Stockpile], a: &Output,
             }
             _ => (),
         }
+        if let Some(Ok(p)) = &out.trips
+            && let Some(note) = lang.tolerance_note(&out.target, p)
+        {
+            ui.label(format!("{code} · {note}"));
+        }
     }
     card(ui).inner_margin(14).show(ui, |ui| {
         ui.set_width(ui.available_width());

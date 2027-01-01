@@ -262,6 +262,14 @@ pub(super) fn details(
             ),
             16.,
         ));
+    } else if !show_trips && let Some((low, high)) = out.target.range() {
+        ui.label(bold(
+            format!(
+                "Target   {:.2} {unit}   ·   {low:.2} – {high:.2} {unit}",
+                out.target.tonnes
+            ),
+            16.,
+        ));
     } else if basis == domain::Basis::Dry {
         ui.label(bold(format!("Target   {:.2} DMT", out.target.tonnes), 16.));
     }
@@ -312,7 +320,11 @@ pub(super) fn details(
             lang.pick("dari target", "from target"),
             out.target.tonnes
         ));
-        if !p.passed {
+        if let Some(note) = lang.tolerance_note(&out.target, p) {
+            let icon = if out.target.accepts(p) { "✓" } else { "⚠" };
+            ui.label(bold(format!("{icon}  {note}"), 15.));
+        }
+        if !out.target.accepts(p) {
             ui.label(lang.pick(
                 "⚠  Jangan gunakan daftar muat ini. Ubah kapasitas atau target.",
                 "⚠  Do not use this loading plan. Change the truck capacity or target.",

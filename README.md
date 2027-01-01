@@ -71,6 +71,14 @@ Open [Dry.blendrift](samples/Dry.blendrift) and calculate the 850 DMT target. Or
 
 Maximum mode maximizes mass on the selected basis. Switching units keeps each input separate. Older projects default to WMT. Dry targets use project format version 3.
 
+### Check the shipping tolerance
+
+For a fixed WMT or DMT target, enter a **Tonnage tolerance (±%)** and a truck capacity. Enter `0.5` to allow half a percent on either side. A 10,000 WMT target then accepts 9,950 through 10,050 WMT, including both endpoints. Enter `0` for an exact match or leave the field blank to skip the tonnage check.
+
+Blendrift checks the unrounded tonnage after trip allocation. The tolerance does not change the optimization target or relax stock and grade limits. For example, 33 loads of 30 WMT deliver 990 WMT against a 1,000 WMT target. The plan fails at ±0.5% and passes at ±1% if grades also pass. The Excel summary retains failed results for review. The loading plan sheet appears only when all enabled checks pass.
+
+Projects with a saved tolerance use format version 4. Older projects open with the tolerance field blank.
+
 ## Find the maximum wet tonnage
 
 This mode is available in the development build. Open [Maximum.blendrift](samples/Maximum.blendrift), select **Target**, and choose **Calculate maximum**. For your own data, select **Maximum tonnage** and enter the grade limits and margins. Blendrift maximizes wet mass across the available stock before rounding to truckloads.
@@ -145,7 +153,7 @@ If stock is insufficient, Blendrift reports the missing tonnage. If the grade co
 | :--- | :--- |
 | **Save project** | A `.blendrift` file with the stockpile data and current target inputs. Reopen it and calculate again to generate results. |
 | **History** | A local record of each successful optimization, including the source filename, stockpile data, target, allocation and available trip counts. Open **Details** to inspect a result without changing the active project. |
-| **Export Excel** | A workbook with the source data, summary, optimization and a loading plan when available and within quality limits. The report uses the selected interface language. |
+| **Export Excel** | A workbook with the source data, summary, optimization and a loading plan when available and within quality and tonnage limits. The report uses the selected interface language. |
 
 History timestamps use UTC. Records persist as unencrypted JSON under `%LOCALAPPDATA%\Blendrift\history`. Anyone with access to that folder can read the saved lab data. The language preference is stored separately in `%LOCALAPPDATA%\Blendrift\language.txt`.
 
