@@ -170,7 +170,7 @@ mod tests {
         ));
         fs::create_dir(&dir)?;
         let mut app = App::default();
-        app.open_project(Path::new("contoh/Sandai.blendrift"))?;
+        app.open_project(Path::new("samples/Sandai.blendrift"))?;
         app.calculate_and_record(Some(&dir));
         app.form.margins = ["0.05", "0.05", "", "0.05"].map(String::from);
         app.calculate_and_record(Some(&dir));
@@ -208,7 +208,7 @@ mod tests {
     #[test]
     fn gagal_menyimpan_riwayat_tidak_menghapus_hasil() -> Result<(), String> {
         let mut app = App::default();
-        app.open_project(Path::new("contoh/Sandai.blendrift"))?;
+        app.open_project(Path::new("samples/Sandai.blendrift"))?;
         app.calculate_and_record(None);
         assert!(app.project_notice.is_some() && app.output.is_some() && !app.stale);
         Ok(())

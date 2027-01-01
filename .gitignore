@@ -3,5 +3,5 @@
 
 # Local projects and reports
 *.blendrift
-!/contoh/Sandai.blendrift
+!/samples/Sandai.blendrift
 *.xlsx

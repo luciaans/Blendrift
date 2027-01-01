@@ -195,7 +195,7 @@ fn empty(ui: &mut Ui, app: &mut App) {
         .weak(),
     );
     static EXAMPLE: std::sync::LazyLock<Vec<Stockpile>> = std::sync::LazyLock::new(|| {
-        let file = include_bytes!("../../contoh/stockpile.csv");
+        let file = include_bytes!("../../samples/stockpile.csv");
         csv::Reader::from_reader(file.as_slice())
             .deserialize()
             .take(2)
@@ -588,7 +588,7 @@ mod tests {
                 .join(" ")
         };
         let mut app = App::default();
-        app.load(Path::new("contoh/stockpile.csv"));
+        app.load(Path::new("samples/stockpile.csv"));
         app.form.wet = "1000".into();
         app.form.truck = "30".into();
         let summary = render(&mut app);
@@ -615,7 +615,7 @@ mod tests {
     #[test]
     fn edit_validasi_dan_hitung_ulang() -> Result<(), String> {
         let mut app = App::default();
-        app.load(Path::new("contoh/stockpile.csv"));
+        app.load(Path::new("samples/stockpile.csv"));
         app.form.wet = "1000".into();
         app.form.limits = ["47", "6", "", ""].map(String::from);
         app.calculate();

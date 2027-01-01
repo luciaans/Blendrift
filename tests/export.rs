@@ -60,7 +60,7 @@ impl Drop for Report {
 
 #[test]
 fn english_report_round_trip() -> TestResult {
-    let piles = import("contoh/stockpile.csv")?;
+    let piles = import("samples/stockpile.csv")?;
     let report = Report::localized(&piles, Some(30.), 0., blendrift::Language::En)?;
     let mut book: Xlsx<_> = open_workbook(&report.0)?;
     assert_eq!(
@@ -77,7 +77,7 @@ fn english_report_round_trip() -> TestResult {
 
 #[test]
 fn laporan_rit_dan_impor_ulang() -> TestResult {
-    let piles = import("contoh/stockpile.csv")?;
+    let piles = import("samples/stockpile.csv")?;
     let report = Report::new(&piles, Some(30.), 0.)?;
     let mut book: Xlsx<_> = open_workbook(&report.0)?;
     assert_eq!(
@@ -126,7 +126,7 @@ fn laporan_rit_dan_impor_ulang() -> TestResult {
 
 #[test]
 fn margin_tanpa_truk_dan_teks_literal() -> TestResult {
-    let mut piles = import("contoh/stockpile.csv")?;
+    let mut piles = import("samples/stockpile.csv")?;
     piles[0].nama = "=1+2".into();
     let report = Report::new(&piles, None, 0.5)?;
     let mut book: Xlsx<_> = open_workbook(&report.0)?;
@@ -143,7 +143,7 @@ fn margin_tanpa_truk_dan_teks_literal() -> TestResult {
 
 #[test]
 fn daftar_gagal_tidak_diterbitkan() -> TestResult {
-    let mut piles = import("contoh/stockpile.csv")?;
+    let mut piles = import("samples/stockpile.csv")?;
     piles[0].tonase_basah_t = 480.;
     let report = Report::new(&piles, Some(250.), 0.)?;
     let mut book: Xlsx<_> = open_workbook(&report.0)?;
@@ -157,7 +157,7 @@ fn daftar_gagal_tidak_diterbitkan() -> TestResult {
 
 #[test]
 fn file_tidak_ditimpa() -> TestResult {
-    let piles = import("contoh/stockpile.csv")?;
+    let piles = import("samples/stockpile.csv")?;
     let report = Report::new(&piles, None, 0.)?;
     let before = fs::read(&report.0)?;
     let target = Target {

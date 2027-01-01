@@ -1,14 +1,27 @@
-<img src="assets/blendrift.png" alt="" width="72" align="right">
+<div align="center">
+
+<img src="assets/blendrift.png" alt="Blendrift" width="128" />
 
 # Blendrift
 
-Blendrift is a Windows desktop application for planning bauxite blends from stockpile assays. It calculates how many wet tonnes to take from each stockpile, converts those amounts into full truckloads, and checks the resulting grades against your limits.
+**Offline bauxite blending and truck allocation for Windows**
+
+Plan a blend from stockpile assays, check grades after rounding to full truckloads,<br>
+and export the loading plan to Excel.
+
+[![MIT License](https://img.shields.io/badge/License-MIT-B6531B?style=for-the-badge)](LICENSE)
+[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%2F%2011-162729?style=for-the-badge)](#build-on-windows)
+[![Rust and egui](https://img.shields.io/badge/Rust-egui-162729?style=for-the-badge&logo=rust&logoColor=FFB374)](Cargo.toml)
+
+[Build on Windows](#build-on-windows) · [Run the example](#plan-your-first-blend) · [Prepare lab data](#prepare-lab-data) · [Compare scenarios](#compare-two-scenarios) · [Calculation method](#calculation-method)
+
+</div>
+
+## From stockpiles to truckloads
 
 A blend can meet every quality limit and still fall short of the requested tonnage. In the example below, 33 truckloads meet the grade requirements but deliver 990 of the requested 1,000 tonnes. Blendrift shows both results so the planner can review the difference before dispatch.
 
 ![Blendrift loading plan showing 16 trips from Stockpile A, 17 from B and a 10 tonne shortfall](docs/screenshots/loading-plan.png)
-
-[Build on Windows](#build-on-windows) · [Run the example](#plan-your-first-blend) · [Prepare lab data](#prepare-lab-data) · [Compare scenarios](#compare-two-scenarios) · [Calculation method](#calculation-method)
 
 ## Build on Windows
 
@@ -27,7 +40,7 @@ Cargo downloads dependencies on the first build. Once built, Blendrift runs offl
 
 ## Plan your first blend
 
-1. Open **Data**, select **Import file**, and choose [contoh/stockpile.csv](contoh/stockpile.csv). Check that both stockpiles appear and that the total wet stock is 2,000 t.
+1. Open **Data**, select **Import file**, and choose [samples/stockpile.csv](samples/stockpile.csv). Check that both stockpiles appear and that the total wet stock is 2,000 t.
 2. Select **Set target**. Enter `1000` for wet tonnage, `30` for truck capacity, `47` for minimum Al₂O₃ and `6` for maximum R-SiO₂. Leave the remaining limits and margins blank.
 3. Select **Calculate blend**. On the **Results** page, switch between **Optimization** and **Loading plan** to see how full trips affect the blend.
 4. Check the tonnage difference and each grade. Select **Export Excel** to save the report under a new filename.
@@ -71,7 +84,7 @@ Confirm that the laboratory reports reactive silica and that its moisture and ox
 
 ## Compare two scenarios
 
-Open [contoh/Sandai.blendrift](contoh/Sandai.blendrift) with **Open project**. On **Target**, calculate the blend with the saved inputs. Select **Compare** to keep this result as scenario A. For scenario B, enter `0.05` in the margin fields for alumina, reactive silica and moisture. Select **Compare A and B**.
+Open [samples/Sandai.blendrift](samples/Sandai.blendrift) with **Open project**. On **Target**, calculate the blend with the saved inputs. Select **Compare** to keep this result as scenario A. For scenario B, enter `0.05` in the margin fields for alumina, reactive silica and moisture. Select **Compare A and B**.
 
 Both scenarios allocate 70 trips. Scenario A reaches 15.001429% moisture, which exceeds the 15% limit even though both values would display as 15.00% at two decimal places. Scenario B shifts 14 trips to ROM 40 and brings moisture down to 14.946714%.
 
@@ -79,7 +92,7 @@ Both scenarios allocate 70 trips. Scenario A reaches 15.001429% moisture, which 
 
 The change column shows B minus A. When both scenarios have truck allocations, the comparison uses rounded loads. Otherwise it uses the continuous results for both. Choose **Restore A** or **Keep B** to export one result. Editing stock clears the comparison reference.
 
-This example uses [published Sandai data and documented assumptions](contoh/sandai.md). It illustrates the effect of rounding. The margin is specific to this example.
+This example uses [published Sandai data and documented assumptions](samples/sandai.md). It illustrates the effect of rounding. The margin is specific to this example.
 
 ## Calculation method
 

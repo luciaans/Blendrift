@@ -321,7 +321,7 @@ mod tests {
 
     fn example() -> App {
         let mut app = App::default();
-        app.load(Path::new("contoh/stockpile.csv"));
+        app.load(Path::new("samples/stockpile.csv"));
         app.form.wet = "1000".into();
         app.form.limits[0] = "47".into();
         app.form.limits[1] = "6".into();
@@ -397,7 +397,7 @@ mod tests {
         app.load(Path::new("salah.xls"));
         assert!(app.stale && app.piles.is_empty() && app.notice.is_some());
         render(&mut app);
-        app.load(Path::new("contoh/stockpile.csv"));
+        app.load(Path::new("samples/stockpile.csv"));
         app.form.wet = "1e308".into();
         app.calculate();
         assert!(app.stale && app.error.is_some());
@@ -412,7 +412,7 @@ mod tests {
     #[test]
     fn bandingkan_sandai_dan_pulihkan_acuan() -> Result<(), String> {
         let mut app = App::default();
-        app.open_project(Path::new("contoh/Sandai.blendrift"))?;
+        app.open_project(Path::new("samples/Sandai.blendrift"))?;
         app.calculate();
         app.start_comparison();
         assert!(app.reference.is_some() && app.page == Page::Target);
@@ -462,7 +462,7 @@ mod tests {
             matches!(&app.output,Some(Output{trips:Some(Ok(plan)),..}) if !plan.passed && plan.counts == [25,13,32])
         );
         app.start_comparison();
-        app.load(Path::new("contoh/stockpile.csv"));
+        app.load(Path::new("samples/stockpile.csv"));
         assert!(app.reference.is_none());
         Ok(())
     }
@@ -471,7 +471,7 @@ mod tests {
     fn bahasa_proyek_dan_validasi() -> Result<(), String> {
         let mut app = App::default();
         app.change_language(blendrift::Language::En);
-        app.open_project(Path::new("contoh/Sandai.blendrift"))?;
+        app.open_project(Path::new("samples/Sandai.blendrift"))?;
         assert_eq!(app.lang, blendrift::Language::En);
         app.form.wet = "bad".into();
         app.calculate();
@@ -560,7 +560,7 @@ mod tests {
     #[test]
     fn sandai_selisih_air_tetap_terlihat() {
         let mut app = App::default();
-        app.load(Path::new("contoh/sandai.csv"));
+        app.load(Path::new("samples/sandai.csv"));
         app.form.wet = "2100".into();
         app.form.limits = ["50", "5.5", "", "15"].map(String::from);
         app.form.truck = "30".into();

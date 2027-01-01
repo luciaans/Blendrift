@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 fn data() -> Result<Vec<Stockpile>, blendrift::io::ImportError> {
-    blendrift::io::import("contoh/stockpile.csv")
+    blendrift::io::import("samples/stockpile.csv")
 }
 
 fn target() -> Target {
@@ -245,10 +245,10 @@ fn lima_ratus_stockpile() -> TestResult {
     Ok(())
 }
 
-// Sumber dan batas penggunaan data ada di contoh/sandai.md.
+// Sumber dan batas penggunaan data ada di samples/sandai.md.
 #[test]
 fn sandai_mutu_setelah_pembulatan_rit() -> TestResult {
-    let p = blendrift::io::import("contoh/sandai.csv")?;
+    let p = blendrift::io::import("samples/sandai.csv")?;
     for (margin, passed) in [(0., false), (0.05, true)] {
         let t = Target {
             wet_t: 2100.,
