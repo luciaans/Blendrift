@@ -201,7 +201,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 lang.pick("Hitung campuran   →", "Calculate blend   →")
             };
             if primary(ui, action).clicked() {
-                app.calculate();
+                app.calculate_and_record(App::history_dir().as_deref());
             }
         });
     });

@@ -20,10 +20,12 @@ pub enum Page {
     Target,
     Result,
     Compare,
+    History,
 }
 
 #[derive(Default)]
 pub struct App {
+    pub history: crate::history::History,
     pub lang: blendrift::Language,
     pub logo: Option<egui::TextureHandle>,
     pub page: Page,
@@ -43,6 +45,10 @@ pub struct App {
 }
 
 impl App {
+    pub fn history_dir() -> Option<std::path::PathBuf> {
+        Self::preference_dir().map(|dir| dir.join("history"))
+    }
+
     fn preference_dir() -> Option<std::path::PathBuf> {
         std::env::var_os("LOCALAPPDATA").map(|root| Path::new(&root).join("Blendrift"))
     }
@@ -230,6 +236,25 @@ impl App {
             ..Default::default()
         };
         Ok(())
+    }
+
+    pub fn calculate_and_record(&mut self, dir: Option<&Path>) {
+        self.calculate();
+        if !self.stale
+            && let Some(out) = &self.output
+        {
+            self.history = Default::default();
+            if let Err(e) = crate::history::save(dir, &self.filename, &self.piles, &self.form, out)
+            {
+                self.project_notice = Some(format!(
+                    "⚠  {} {e}",
+                    self.lang.pick(
+                        "Hasil tersedia, tetapi gagal disimpan ke riwayat.",
+                        "Result available, but history could not be saved."
+                    )
+                ));
+            }
+        }
     }
 
     pub fn calculate(&mut self) {

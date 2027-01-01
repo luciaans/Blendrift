@@ -1,5 +1,6 @@
 use blendrift::Language;
 pub mod data;
+mod history;
 pub mod result;
 pub mod target;
 
@@ -213,6 +214,12 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
             lang.pick("Hasil", "Results"),
             app.output.is_some(),
         ),
+        (
+            Page::History,
+            "\u{e81c}",
+            lang.pick("Riwayat", "History"),
+            true,
+        ),
     ] {
         let active = app.page == page || (page == Page::Result && app.page == Page::Compare);
         let color = if active { PEACH } else { PALE };
@@ -236,6 +243,9 @@ fn sidebar(ui: &mut Ui, app: &mut App) {
             );
         }
         if response.clicked() {
+            if page == Page::History {
+                app.history = crate::history::History::load(App::history_dir().as_deref());
+            }
             app.page = page;
         }
     }
@@ -440,6 +450,7 @@ pub fn draw(ui: &mut Ui, app: &mut App) {
                     Page::Data => data::show(ui, app),
                     Page::Target => target::show(ui, app),
                     Page::Result | Page::Compare => result::show(ui, app),
+                    Page::History => history::show(ui, app.lang, &mut app.history),
                 });
         });
 }

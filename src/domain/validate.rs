@@ -49,7 +49,7 @@ pub fn validate(piles: &[Stockpile]) -> Result<(), Error> {
 }
 
 impl Target {
-    pub(super) fn validate(&self) -> Result<(), Error> {
+    pub fn validate(&self) -> Result<(), Error> {
         if !self.wet_t.is_finite() || self.wet_t <= 0. {
             return Err(Error::Invalid("Target tonase harus positif dan hingga"));
         }

@@ -238,9 +238,19 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     if let Some(message) = &app.export_notice {
         ui.label(message);
     }
+    details(ui, lang, &app.piles, out, app.show_trips);
+}
+
+pub(super) fn details(
+    ui: &mut Ui,
+    lang: Language,
+    piles: &[domain::Stockpile],
+    out: &domain::Output,
+    show_trips: bool,
+) {
     let plan = match &out.trips {
-        Some(Ok(plan)) if app.show_trips => Some(plan),
-        Some(Err(e)) if app.show_trips => {
+        Some(Ok(plan)) if show_trips => Some(plan),
+        Some(Err(e)) if show_trips => {
             ui.label(format!(
                 "⚠  {} {}",
                 lang.pick("Daftar muat tidak tersedia.", "Loading plan unavailable."),
@@ -296,8 +306,8 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     card(ui).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal_top(|ui| {
-            chart(ui, lang, &app.piles, b);
-            ui.vertical(|ui| allocation(ui, lang, &app.piles, b, plan));
+            chart(ui, lang, piles, b);
+            ui.vertical(|ui| allocation(ui, lang, piles, b, plan));
         });
     });
 }
