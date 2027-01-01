@@ -290,6 +290,21 @@ pub(super) fn details(
         _ => None,
     };
     let b = plan.map_or(&out.blend, |p| &p.blend);
+    if let Some(cost) = b.cost(piles) {
+        let label = if out.target.minimize_cost && plan.is_none_or(|p| p.optimized) {
+            lang.pick("Biaya minimum", "Minimum cost")
+        } else {
+            lang.pick("Total biaya", "Total cost")
+        };
+        ui.label(bold(
+            format!(
+                "{label}   {cost:.2}    ·    {:.2} / WMT    ·    {:.2} / DMT",
+                cost / b.wet_t,
+                cost / b.dry_t
+            ),
+            16.,
+        ));
+    }
     let status = match plan {
         Some(p) if !p.passed => lang.pick("⚠  TIDAK LOLOS MUTU", "⚠  QUALITY CHECK FAILED"),
         Some(p) if p.optimized => lang.pick(

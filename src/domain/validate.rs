@@ -4,6 +4,7 @@ use std::collections::HashSet;
 pub fn validate(piles: &[Stockpile]) -> Result<(), Error> {
     let mut ids = HashSet::new();
     let mut total = 0.;
+    let mut total_cost = 0.;
     for (i, p) in piles.iter().enumerate() {
         let invalid = |field, reason| Error::Stockpile {
             row: i + 1,
@@ -18,6 +19,15 @@ pub fn validate(piles: &[Stockpile]) -> Result<(), Error> {
                 "tonase_basah_t",
                 "harus angka hingga dan tidak negatif",
             ));
+        }
+        if let Some(rate) = p.cost_per_wmt {
+            total_cost += rate * p.tonase_basah_t;
+            if rate < 0. || !total_cost.is_finite() {
+                return Err(invalid(
+                    "cost_per_wmt",
+                    "biaya harus hingga dan tidak negatif",
+                ));
+            }
         }
         for (field, value) in [("min_take_t", p.min_take()), ("max_take_t", p.max_take())] {
             if !(0.0..=p.tonase_basah_t).contains(&value) {

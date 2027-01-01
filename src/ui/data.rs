@@ -1,7 +1,7 @@
 use super::*;
 use blendrift::{
     domain::Stockpile,
-    io::{FIELDS, LIMIT_FIELDS},
+    io::{FIELDS, OPTIONAL_FIELDS},
 };
 use egui_extras::{Column, TableBuilder};
 use rfd::FileDialog;
@@ -16,7 +16,7 @@ fn template(app: &mut App) {
     {
         app.notice = Some(
             match File::create_new(&path)
-                .and_then(|mut f| writeln!(f, "{},{}", FIELDS.join(","), LIMIT_FIELDS.join(",")))
+                .and_then(|mut f| writeln!(f, "{},{}", FIELDS.join(","), OPTIONAL_FIELDS.join(",")))
             {
                 Ok(()) => format!(
                     "✓  {} {}",
@@ -210,7 +210,7 @@ fn empty(ui: &mut Ui, app: &mut App) {
     stockpile_table(ui, lang, &EXAMPLE, false);
 }
 
-fn labels(lang: Language) -> [&'static str; 9] {
+fn labels(lang: Language) -> [&'static str; 10] {
     [
         "ID",
         "Stockpile",
@@ -221,12 +221,13 @@ fn labels(lang: Language) -> [&'static str; 9] {
         "Fe₂O₃ (%)",
         lang.pick("Ambil min. (t)", "Min. take (t)"),
         lang.pick("Ambil maks. (t)", "Max. take (t)"),
+        lang.pick("Biaya / WMT", "Cost / WMT"),
     ]
 }
 
 pub struct Edit {
     row: usize,
-    fields: [String; 9],
+    fields: [String; 10],
     error: Option<String>,
 }
 
@@ -244,6 +245,7 @@ impl Edit {
                 p.fe2o3_pct.to_string(),
                 p.min_take_t.map(|v| v.to_string()).unwrap_or_default(),
                 p.max_take_t.map(|v| v.to_string()).unwrap_or_default(),
+                p.cost_per_wmt.map(|v| v.to_string()).unwrap_or_default(),
             ],
             error: None,
         }
@@ -275,6 +277,9 @@ impl Edit {
             al2o3_pct: number(4)?,
             rsio2_pct: number(5)?,
             fe2o3_pct: number(6)?,
+            cost_per_wmt: (!self.fields[9].trim().is_empty())
+                .then(|| number(9))
+                .transpose()?,
             min_take_t: (!self.fields[7].trim().is_empty())
                 .then(|| number(7))
                 .transpose()?,
@@ -324,6 +329,7 @@ fn editor(ui: &mut Ui, app: &mut App) {
                         let hint = match i {
                             7 => "0",
                             8 => lang.pick("Seluruh stok", "All available stock"),
+                            9 => lang.pick("Opsional", "Optional"),
                             _ => "",
                         };
                         ui.label(label);
@@ -433,7 +439,9 @@ fn stockpile_table(
                 }
             });
             table.body(|body| {
-                let limited = piles.iter().any(|p| p.has_limits());
+                let limited = piles
+                    .iter()
+                    .any(|p| p.has_limits() || p.cost_per_wmt.is_some());
                 body.rows(if limited { 50. } else { 36. }, piles.len(), |mut row| {
                     let row_index = row.index();
                     let p = &piles[row_index];
@@ -441,18 +449,25 @@ fn stockpile_table(
                         ui.label(bold(&p.id, 14.)).on_hover_text(&p.id);
                     });
                     row.col(|ui| {
-                        if p.has_limits() {
+                        if p.has_limits() || p.cost_per_wmt.is_some() {
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 2.;
                                 ui.add_space(8.);
                                 ui.add(Label::new(&p.nama).truncate())
                                     .on_hover_text(&p.nama);
-                                let text = format!(
+                                let mut text = format!(
                                     "{} {}–{} t",
                                     lang.pick("Ambil", "Take"),
                                     p.min_take(),
                                     p.max_take()
                                 );
+                                if let Some(rate) = p.cost_per_wmt {
+                                    text = if p.has_limits() {
+                                        format!("{rate}/WMT · {text}")
+                                    } else {
+                                        format!("{rate}/WMT")
+                                    };
+                                }
                                 ui.add(
                                     Label::new(RichText::new(&text).size(13.).weak()).truncate(),
                                 )
@@ -676,6 +691,7 @@ mod tests {
             (6, "NaN"),
             (7, "-1"),
             (8, "1001"),
+            (9, "-1"),
         ] {
             let old = std::mem::replace(&mut edit.fields[i], bad.into());
             assert!(edit.apply(&mut app).is_err());
@@ -685,9 +701,11 @@ mod tests {
         edit.fields[3] = "12.5".into();
         edit.fields[7] = "500".into();
         edit.fields[8] = "700".into();
+        edit.fields[9] = "12.75".into();
         edit.apply(&mut app)?;
         assert_eq!(app.piles[0].min_take_t, Some(500.));
         assert_eq!(app.piles[0].max_take_t, Some(700.));
+        assert_eq!(app.piles[0].cost_per_wmt, Some(12.75));
         assert!(app.reference.is_none());
         assert!(app.dirty && app.stale);
         app.load(Path::new("rusak.xls"));

@@ -136,6 +136,8 @@ fn english(reason: &str) -> &str {
         "Tonase campuran nol atau di luar rentang hitung" => {
             "Blend tonnage is zero or out of range"
         }
+        "biaya harus hingga dan tidak negatif" => "cost must be finite and nonnegative",
+        "isi biaya per WMT untuk setiap stockpile" => "enter a cost per WMT for every stockpile",
         "Toleransi tonase harus 0–100%" => "Tonnage tolerance must be 0–100%",
         "Target tonase harus positif dan hingga" => "Target tonnage must be positive and finite",
         "Target tonase di luar rentang hitung" => "Target tonnage is out of range",

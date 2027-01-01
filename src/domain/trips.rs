@@ -86,9 +86,26 @@ pub fn integer_trips(
         constraints.push(total.eq(n));
         Expression::default()
     };
+    if !maximum && target.minimize_cost {
+        let cost = super::optimize::cost_expression(piles, &x)?;
+        if dry {
+            // Keep the closest feasible dry mass before minimizing cost.
+            let nearest = integer_trips(
+                piles,
+                &Target {
+                    minimize_cost: false,
+                    ..*target
+                },
+                capacity,
+                false,
+            )?;
+            constraints.push(objective.leq(nearest.delta_t.abs() / capacity));
+        }
+        objective = cost;
+    }
     for (param, limit) in target.limits() {
         let gap = super::optimize::grade_expression(piles, &x, param, limit);
-        if !maximum && !dry && param == super::Parameter::Al {
+        if !maximum && !target.minimize_cost && !dry && param == super::Parameter::Al {
             objective -= gap.clone();
         }
         constraints.push(gap.leq(0.));

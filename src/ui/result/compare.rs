@@ -143,6 +143,13 @@ pub(super) fn show(ui: &mut Ui, lang: Language, piles: &[Stockpile], a: &Output,
                             .map_or_else(|| "—".into(), |(l, r)| delta(l, r, 2)),
                     );
                 };
+                if let Some(cost) = x.cost(piles) {
+                    metric(
+                        lang.pick("Total biaya", "Total cost"),
+                        Some(cost),
+                        y.cost(piles),
+                    );
+                }
                 metric(
                     lang.pick("Truk (t/rit)", "Truck (t/trip)"),
                     a.capacity,

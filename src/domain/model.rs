@@ -14,6 +14,8 @@ pub struct Stockpile {
     pub min_take_t: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_take_t: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_per_wmt: Option<f64>,
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -83,6 +85,7 @@ impl Basis {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Target {
+    pub minimize_cost: bool,
     pub tolerance_pct: Option<f64>,
     pub basis: Basis,
     pub tonnes: f64,
@@ -164,6 +167,19 @@ pub struct BlendResult {
     pub wet_t: f64,
     pub dry_t: f64,
     pub quality: Quality,
+}
+
+impl BlendResult {
+    pub fn cost(&self, piles: &[Stockpile]) -> Option<f64> {
+        if piles.len() != self.amounts.len() {
+            return None;
+        }
+        piles
+            .iter()
+            .zip(&self.amounts)
+            .map(|(p, wet)| Some(p.cost_per_wmt? * wet))
+            .sum()
+    }
 }
 
 #[derive(Debug)]

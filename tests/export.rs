@@ -25,6 +25,7 @@ impl Report {
         lang: blendrift::Language,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let target = Target {
+            minimize_cost: false,
             tolerance_pct: None,
             basis: domain::Basis::Wet,
             tonnes: 1000.,
@@ -65,6 +66,7 @@ impl Drop for Report {
 fn laporan_maksimum_sebelum_rit() -> TestResult {
     let piles = import("samples/stockpile.csv")?;
     let mut target = Target {
+        minimize_cost: false,
         tolerance_pct: None,
         basis: domain::Basis::Wet,
         tonnes: 0.,
@@ -121,10 +123,46 @@ fn excel_batas_ambil_tetap_saat_impor_ulang() -> TestResult {
 }
 
 #[test]
+fn biaya_excel() -> TestResult {
+    let piles = import("samples/costs.csv")?;
+    let target = Target {
+        minimize_cost: true,
+        tolerance_pct: None,
+        basis: domain::Basis::Wet,
+        tonnes: 1000.,
+        al_min: 47.,
+        si_max: 6.,
+        fe_max: None,
+        water_max: None,
+        margin: Quality::default(),
+    };
+    let out = Output {
+        maximum: false,
+        target,
+        blend: domain::optimize(&piles, &target)?,
+        capacity: Some(30.),
+        trips: Some(domain::integer_trips(&piles, &target, 30., false)),
+    };
+    let report =
+        Report(std::env::temp_dir().join(format!("blendrift-cost-{}.xlsx", std::process::id())));
+    export(&report.0, &piles, &out)?;
+    assert_eq!(import(&report.0)?[1].cost_per_wmt, Some(20.));
+    let mut book: Xlsx<_> = open_workbook(&report.0)?;
+    assert_eq!(book.worksheet_range("Ringkasan")?[(22, 1)], 12900.);
+    assert_eq!(book.worksheet_range("Optimasi")?[(3, 10)], 13000.);
+    let sheet = book.worksheet_range("Daftar muat")?;
+    assert_eq!(sheet[(1, 10)], 6900.);
+    assert_eq!(sheet[(2, 10)], 6000.);
+    assert_eq!(sheet[(3, 10)], 12900.);
+    Ok(())
+}
+
+#[test]
 fn toleransi_menyaring_daftar_muat() -> TestResult {
     let piles = import("samples/stockpile.csv")?;
     for (pct, accepted) in [(0.5, false), (1., true)] {
         let target = Target {
+            minimize_cost: false,
             tolerance_pct: Some(pct),
             basis: domain::Basis::Wet,
             tonnes: 1000.,
@@ -167,6 +205,7 @@ fn toleransi_menyaring_daftar_muat() -> TestResult {
 fn laporan_dmt_pakai_selisih_kering() -> TestResult {
     let piles = import("samples/stockpile.csv")?;
     let target = Target {
+        minimize_cost: false,
         tolerance_pct: None,
         basis: domain::Basis::Dry,
         tonnes: 850.,
@@ -306,6 +345,7 @@ fn file_tidak_ditimpa() -> TestResult {
     let report = Report::new(&piles, None, 0.)?;
     let before = fs::read(&report.0)?;
     let target = Target {
+        minimize_cost: false,
         tolerance_pct: None,
         basis: domain::Basis::Wet,
         tonnes: 500.,

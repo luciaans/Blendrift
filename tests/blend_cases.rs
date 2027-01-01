@@ -10,6 +10,7 @@ fn data() -> Result<Vec<Stockpile>, blendrift::io::ImportError> {
 
 fn target() -> Target {
     Target {
+        minimize_cost: false,
         tolerance_pct: None,
         basis: Basis::Wet,
         tonnes: 1000.,
@@ -19,6 +20,49 @@ fn target() -> Target {
         water_max: None,
         margin: Quality::default(),
     }
+}
+
+#[test]
+fn biaya_minimum_wmt() -> TestResult {
+    let mut p = blendrift::io::import("samples/costs.csv")?;
+    let t = Target {
+        minimize_cost: true,
+        ..target()
+    };
+    let b = optimize(&p, &t)?;
+    assert_abs_diff_eq!(b.amounts[0], 700., epsilon = 1e-6);
+    assert_eq!(b.cost(&p), Some(13000.));
+    let plan = integer_trips(&p, &t, 30., false)?;
+    assert_eq!(plan.counts, [23, 10]);
+    assert_eq!(plan.blend.cost(&p), Some(12900.));
+    p[0].cost_per_wmt = Some(30.);
+    assert_eq!(integer_trips(&p, &t, 30., false)?.counts, [16, 17]);
+    p[1].cost_per_wmt = None;
+    assert!(optimize(&p, &t).is_err());
+    assert!(integer_trips(&p, &t, 30., false).is_err());
+    assert!(optimize(&p, &target())?.cost(&p).is_none());
+    Ok(())
+}
+
+#[test]
+fn biaya_minimum_dmt() -> TestResult {
+    let mut p = blendrift::io::import("samples/costs.csv")?;
+    p[0].max_take_t = None;
+    let t = Target {
+        minimize_cost: true,
+        basis: Basis::Dry,
+        tonnes: 850.,
+        ..target()
+    };
+    let b = optimize(&p, &t)?;
+    assert_abs_diff_eq!(b.amounts[0], 850. / 0.9, epsilon = 1e-6);
+    let plan = integer_trips(&p, &t, 30., false)?;
+    assert_eq!(plan.delta_t, -1.);
+    assert_eq!(plan.counts, [27, 5]);
+    assert_eq!(plan.blend.cost(&p), Some(11100.));
+    p[0].cost_per_wmt = Some(40.);
+    assert_eq!(integer_trips(&p, &t, 30., false)?.counts, [19, 14]);
+    Ok(())
 }
 
 #[test]
@@ -143,6 +187,7 @@ fn rit_utuh_desimal() -> TestResult {
 fn rit_utuh_sandai_sesuai_enumerasi() -> TestResult {
     let p = blendrift::io::import("samples/sandai.csv")?;
     let t = Target {
+        minimize_cost: false,
         tolerance_pct: None,
         basis: Basis::Wet,
         tonnes: 2100.,
@@ -213,6 +258,7 @@ fn batas_ambil_terkunci_dan_stok_dikecualikan() -> TestResult {
 fn dmt_tetap_dan_rit_terdekat() -> TestResult {
     let piles = data()?;
     let t = Target {
+        minimize_cost: false,
         tolerance_pct: None,
         basis: Basis::Dry,
         tonnes: 850.,
@@ -241,6 +287,7 @@ fn dmt_tetap_dan_rit_terdekat() -> TestResult {
 fn dmt_maksimum_stok_dan_batas() -> TestResult {
     let piles = data()?;
     let t = Target {
+        minimize_cost: false,
         tolerance_pct: None,
         basis: Basis::Dry,
         tonnes: 1800.,
@@ -510,6 +557,7 @@ fn sandai_mutu_setelah_pembulatan_rit() -> TestResult {
     let p = blendrift::io::import("samples/sandai.csv")?;
     for (margin, passed) in [(0., false), (0.05, true)] {
         let t = Target {
+            minimize_cost: false,
             tolerance_pct: None,
             basis: Basis::Wet,
             tonnes: 2100.,

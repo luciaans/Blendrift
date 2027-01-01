@@ -5,6 +5,7 @@ use std::path::Path;
 use thiserror::Error;
 
 pub const LIMIT_FIELDS: [&str; 2] = ["min_take_t", "max_take_t"];
+pub const OPTIONAL_FIELDS: [&str; 3] = [LIMIT_FIELDS[0], LIMIT_FIELDS[1], "cost_per_wmt"];
 pub const FIELDS: [&str; 7] = [
     "id",
     "nama",
@@ -56,7 +57,8 @@ pub fn import(path: impl AsRef<Path>) -> Result<Vec<Stockpile>, ImportError> {
                 let row = first as usize + i + 1;
                 for (header, value) in headers.iter().zip(cells) {
                     let Data::String(name) = header else { continue };
-                    if !FIELDS.contains(&name.as_str()) && !LIMIT_FIELDS.contains(&name.as_str()) {
+                    if !FIELDS.contains(&name.as_str()) && !OPTIONAL_FIELDS.contains(&name.as_str())
+                    {
                         continue;
                     }
                     match value {
@@ -122,7 +124,7 @@ fn parse(
             _ => return Err(cell(header_row, field, "kolom wajib berulang")),
         }
     }
-    for field in LIMIT_FIELDS {
+    for field in OPTIONAL_FIELDS {
         if headers.iter().filter(|&h| h == field).count() > 1 {
             return Err(cell(header_row, field, "kolom opsional berulang"));
         }

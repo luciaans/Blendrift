@@ -1,4 +1,4 @@
-use super::{FIELDS, LIMIT_FIELDS};
+use super::{FIELDS, OPTIONAL_FIELDS};
 use crate::Language;
 use crate::domain::{self, BlendResult, Output, Parameter, Stockpile};
 use rust_xlsxwriter::{
@@ -119,6 +119,7 @@ pub fn export_in(
     if piles.is_empty()
         || domain::validate(piles).is_err()
         || out.target.validate().is_err()
+        || (out.target.minimize_cost && out.blend.cost(piles).is_none())
         || !valid(&out.blend)
         || plan.is_some_and(|p| p.counts.len() != piles.len() || !valid(&p.blend))
     {
@@ -132,8 +133,11 @@ pub fn export_in(
         .set_column_width(1, 32)?
         .set_column_width(2, 23)?;
     let mut headers = FIELDS.to_vec();
-    if piles.iter().any(|p| p.has_limits()) {
-        headers.extend(LIMIT_FIELDS);
+    if piles.iter().any(|p| p.cost_per_wmt.is_some()) {
+        headers.extend(OPTIONAL_FIELDS);
+        data.set_column_range_width(7, 9, 18)?;
+    } else if piles.iter().any(|p| p.has_limits()) {
+        headers.extend(super::LIMIT_FIELDS);
         data.set_column_range_width(7, 8, 18)?;
     }
     table(data, &headers)?;
@@ -153,7 +157,7 @@ pub fn export_in(
             ],
             &numeric(&text),
         )?;
-        for (col, limit) in [(7, p.min_take_t), (8, p.max_take_t)] {
+        for (col, limit) in [(7, p.min_take_t), (8, p.max_take_t), (9, p.cost_per_wmt)] {
             if let Some(value) = limit {
                 data.write_number_with_format(row, col, value, &numeric(&text))?;
             }
@@ -537,6 +541,30 @@ fn summary(
         17,
         lang.pick("03    Dasar perhitungan", "03    Calculation basis"),
     )?;
+    if let Some(cost) = final_blend.cost(piles) {
+        let label = if t.minimize_cost && plan.is_none_or(|p| p.optimized) {
+            lang.pick("Biaya minimum", "Minimum cost")
+        } else {
+            lang.pick("Total biaya", "Total cost")
+        };
+        let style = band(22).set_bold();
+        for (col, title, amount) in [
+            (0, label, cost),
+            (
+                2,
+                lang.pick("Biaya / WMT", "Cost / WMT"),
+                cost / final_blend.wet_t,
+            ),
+            (
+                4,
+                lang.pick("Biaya / DMT", "Cost / DMT"),
+                cost / final_blend.dry_t,
+            ),
+        ] {
+            s.write_string_with_format(22, col, title, &style)?
+                .write_number_with_format(22, col + 1, amount, &numeric(&style))?;
+        }
+    }
     if let Some(pct) = t.tolerance_pct {
         s.write_string_with_format(
             21,
@@ -625,6 +653,20 @@ fn allocation(
             lang.pick("Terpakai", "Used"),
         ],
     )?;
+    let cost = blend.cost(piles);
+    if cost.is_some() {
+        sheet
+            .set_column_range_width(9, 10, 22)?
+            .write_row_with_format(
+                0,
+                9,
+                [
+                    lang.pick("Biaya / WMT", "Cost / WMT"),
+                    lang.pick("Biaya", "Cost"),
+                ],
+                &centered(&header()),
+            )?;
+    }
     let stock: f64 = piles.iter().map(|p| p.tonase_basah_t).sum();
     for (i, (p, &x)) in piles.iter().zip(&blend.amounts).enumerate() {
         let row = i as u32 + 1;
@@ -650,6 +692,11 @@ fn allocation(
             sheet.write_number_with_format(row, 5, p.kadar_air_pct, &num)?;
         }
         sheet.write_row_with_format(row, 6, [p.tonase_basah_t, p.tonase_basah_t - x], &num)?;
+        if cost.is_some()
+            && let Some(rate) = p.cost_per_wmt
+        {
+            sheet.write_row_with_format(row, 9, [rate, rate * x], &num)?;
+        }
         if p.tonase_basah_t > 0. {
             sheet.write_number_with_format(
                 row,
@@ -682,6 +729,14 @@ fn allocation(
     sheet
         .write_row_with_format(total, 6, [stock, stock - blend.wet_t], &num)?
         .write_number_with_format(total, 8, blend.wet_t / stock, &num.set_num_format("0.00%"))?;
+    if let Some(cost) = cost {
+        sheet.write_row_with_format(
+            total,
+            9,
+            [cost / blend.wet_t, cost],
+            &numeric(&total_style),
+        )?;
+    }
     let info = cell(PALE).set_bold();
     let row = total + 2;
     sheet

@@ -4,6 +4,8 @@ use blendrift::domain::{Basis, Quality, Target};
 #[derive(Default, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Form {
     #[serde(default)]
+    pub minimize_cost: bool,
+    #[serde(default)]
     pub tolerance: String,
     #[serde(default)]
     pub basis: Basis,
@@ -55,6 +57,7 @@ impl Form {
             Ok(v)
         };
         let target = Target {
+            minimize_cost: self.minimize_cost && !self.maximum,
             tolerance_pct: if self.maximum {
                 None
             } else {
@@ -254,9 +257,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                     &mut f.integer_trips,
                     lang.pick("Optimasi rit utuh", "Optimize whole trips"),
                 )
-                .changed();
-            if f.integer_trips {
-                ui.weak(if dry && f.maximum {
+                .on_hover_text(if dry && f.maximum {
                     lang.pick(
                         "Cari tonase kering terbesar yang lolos mutu.",
                         "Maximize dry tonnes within grade limits.",
@@ -276,7 +277,29 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                         "Gunakan jumlah rit terdekat dengan target.",
                         "Use the nearest whole trip count.",
                     )
-                });
+                })
+                .changed();
+            if !f.maximum {
+                ui.separator();
+                changed |= ui
+                    .checkbox(
+                        &mut f.minimize_cost,
+                        lang.pick("Biaya minimum", "Minimize cost"),
+                    )
+                    .changed();
+                let priced = app
+                    .piles
+                    .iter()
+                    .filter(|p| p.cost_per_wmt.is_some())
+                    .count();
+                ui.weak(format!(
+                    "{priced}/{} {}",
+                    app.piles.len(),
+                    lang.pick(
+                        "tarif per WMT terisi · Edit di Data",
+                        "rates per WMT entered · Edit in Data"
+                    )
+                ));
             }
         });
         ui.add_space(6.);
@@ -284,7 +307,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
         let width = (ui.available_width() - 24.) / 3.;
         ui.spacing_mut().text_edit_width = width - 20.;
         Grid::new("target")
-            .spacing([12., 12.])
+            .spacing([12., 10.])
             .min_col_width(width)
             .show(ui, |ui| {
                 for label in [

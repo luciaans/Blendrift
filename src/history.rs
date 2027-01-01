@@ -88,6 +88,9 @@ impl Entry {
             target.tonnes = target.basis.mass(&blend);
         }
         target.validate().ok()?;
+        if target.minimize_cost {
+            blend.cost(&r.piles)?;
+        }
         if (target.basis.mass(&blend) - target.tonnes).abs() > 1e-6
             || !domain::gaps(&target, blend.quality).is_empty()
         {

@@ -79,6 +79,21 @@ Blendrift checks the unrounded tonnage after trip allocation. The tolerance does
 
 Projects with a saved tolerance use format version 4. Older projects open with the tolerance field blank.
 
+### Minimize the cost of a fixed blend
+
+Enter a nonnegative `cost_per_wmt` for each stockpile in CSV, Excel or the stockpile editor. Use one currency throughout. Rates apply to wet tonnes even when the target is dry. An explicit zero means free material. A blank rate prevents cost optimization and leaves totals unavailable. Projects containing rates or the cost option use format version 5.
+
+Select **Minimize cost** on the Target screen. Blendrift minimizes the sum of each stockpile's wet tonnes multiplied by its rate, subject to the existing grade, stock and allocation limits. With **Optimize whole trips**, a WMT target keeps the nearest truck count. A DMT target first minimizes the dry tonnage difference, then minimizes cost among equally close plans. Each integer solve has a two-second limit. Standard rounding only reports the cost of the rounded loads.
+
+Try [costs.csv](samples/costs.csv) with a target of 1,000 WMT, 30 WMT trucks, minimum Al₂O₃ of 47% and maximum R-SiO₂ of 6%. Enable both options. The sample rates are illustrative.
+
+| Allocation | A at 10 per WMT | B at 20 per WMT | Total cost |
+| --- | ---: | ---: | ---: |
+| Continuous | 700 WMT | 300 WMT | 13,000 |
+| 33 full loads | 690 WMT | 300 WMT | 12,900 |
+
+The truck plan delivers 990 WMT. Compare costs at equal tonnage or use cost per WMT or DMT to account for the difference. A shipping tolerance of ±0.5% rejects this plan even though it meets the grade limits.
+
 ## Find the maximum wet tonnage
 
 This mode is available in the development build. Open [Maximum.blendrift](samples/Maximum.blendrift), select **Target**, and choose **Calculate maximum**. For your own data, select **Maximum tonnage** and enter the grade limits and margins. Blendrift maximizes wet mass across the available stock before rounding to truckloads.
@@ -137,7 +152,7 @@ This example uses [published Sandai data and documented assumptions](samples/san
 
 ## Calculation method
 
-Blendrift uses linear programming through `good_lp` and `microlp`. For a fixed target, it constrains the selected wet or dry mass, applies the stockpile allocation limits and checks the effective grade limits. Among feasible blends, it minimizes excess alumina above the required minimum on a dry mass basis. Several allocations can share the same optimum.
+Blendrift uses linear programming through `good_lp` and `microlp`. For a fixed target, it constrains the selected wet or dry mass, applies the stockpile allocation limits and checks the effective grade limits. By default, among feasible blends it minimizes excess alumina above the required minimum on a dry mass basis. Several allocations can share the same optimum.
 
 For each stockpile, dry tonnes equal wet tonnes multiplied by `(1 − moisture / 100)`. The blend's oxide grades are weighted by dry tonnes. Moisture is weighted by wet tonnes.
 

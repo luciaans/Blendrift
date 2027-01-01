@@ -49,6 +49,15 @@ fn csv_kolom_acak_dan_input_utuh() -> TestResult {
 }
 
 #[test]
+fn csv_biaya() -> TestResult {
+    for bad in ["-1", "inf", "NaN", "abc"] {
+        let s = format!("{HEADER},cost_per_wmt\nA,A,10,10,50,4,10,{bad}");
+        Fixture::new("csv", s.as_bytes())?.check_error(2, "cost_per_wmt");
+    }
+    Ok(())
+}
+
+#[test]
 fn csv_batas_ambil_opsional() -> TestResult {
     for (min, max, field) in [
         ("-1", "", "min_take_t"),

@@ -40,6 +40,25 @@ pub fn maximum(piles: &[Stockpile], limits: &Target) -> Result<BlendResult, Erro
     Ok(result)
 }
 
+pub(super) fn cost_expression(
+    piles: &[Stockpile],
+    x: &[good_lp::Variable],
+) -> Result<Expression, Error> {
+    piles
+        .iter()
+        .zip(x)
+        .enumerate()
+        .map(|(i, (p, &v))| {
+            let rate = p.cost_per_wmt.ok_or(Error::Stockpile {
+                row: i + 1,
+                field: "cost_per_wmt",
+                reason: "isi biaya per WMT untuk setiap stockpile",
+            })?;
+            Ok(v * rate)
+        })
+        .sum()
+}
+
 pub fn optimize(piles: &[Stockpile], target: &Target) -> Result<BlendResult, Error> {
     validate(piles)?;
     target.validate()?;
@@ -103,7 +122,11 @@ pub(super) fn solve(
         -total
     } else {
         constraints.push(total.eq(demand));
-        Expression::default()
+        if goal == Goal::Fixed && target.minimize_cost {
+            cost_expression(piles, &x)?
+        } else {
+            Expression::default()
+        }
     };
     for (param, limit) in target.limits() {
         let mut violation = grade_expression(piles, &x, param, limit);
@@ -113,7 +136,7 @@ pub(super) fn solve(
             let scale = if limit == 0. { 1. } else { limit };
             objective += slack * (1. / (demand * scale));
             violation -= slack;
-        } else if goal == Goal::Fixed && param == Parameter::Al {
+        } else if goal == Goal::Fixed && !target.minimize_cost && param == Parameter::Al {
             objective -= violation.clone();
         }
         constraints.push(violation.leq(0.));
