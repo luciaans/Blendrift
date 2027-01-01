@@ -377,7 +377,7 @@ fn stockpile_table(
             };
             let mut table = TableBuilder::new(ui)
                 .striped(true)
-                .max_scroll_height(340.)
+                .max_scroll_height(240.)
                 .cell_layout(Layout::left_to_right(Align::Center))
                 .column(Column::exact(width * id_width).clip(true))
                 .column(Column::remainder().clip(true));
@@ -454,6 +454,69 @@ fn stockpile_table(
     edit
 }
 
+fn stock_summary(ui: &mut Ui, app: &App) {
+    let lang = app.lang;
+    let amounts: Vec<_> = app.piles.iter().map(|p| p.tonase_basah_t).collect();
+    card(ui).inner_margin(16).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.label(bold(
+                lang.pick("Ringkasan seluruh stok", "Stock overview"),
+                17.,
+            ));
+            ui.separator();
+            ui.weak(format!(
+                "{} {}",
+                app.piles.len(),
+                lang.pick(
+                    "stockpile",
+                    if app.piles.len() == 1 {
+                        "stockpile"
+                    } else {
+                        "stockpiles"
+                    }
+                )
+            ));
+            ui.separator();
+            ui.add(Label::new(RichText::new(&app.filename).weak()).truncate())
+                .on_hover_text(&app.filename);
+        });
+        if amounts.iter().all(|&x| x == 0.) {
+            ui.label(lang.pick(
+                "Stok 0.00 t. Isi tonase untuk melihat kadar gabungan.",
+                "Stock: 0.00 t. Enter tonnage to see combined grades.",
+            ));
+            return;
+        }
+        let stock = match blendrift::domain::blend(&app.piles, &amounts) {
+            Ok(stock) => stock,
+            Err(e) => {
+                ui.label(lang.domain_error(&e));
+                return;
+            }
+        };
+        let q = stock.quality;
+        ui.separator();
+        let metrics = [
+            (lang.pick("Basah (t)", "Wet (t)"), stock.wet_t),
+            (lang.pick("Kering (t)", "Dry (t)"), stock.dry_t),
+            (lang.pick("Kadar air (%)", "Moisture (%)"), q.water),
+            ("Al₂O₃ (%)", q.al),
+            ("R-SiO₂ (%)", q.si),
+            ("Fe₂O₃ (%)", q.fe),
+        ];
+        ui.columns(metrics.len(), |cols| {
+            for (col, (label, value)) in cols.iter_mut().zip(metrics) {
+                col.spacing_mut().item_spacing.y = 4.;
+                col.weak(label);
+                let number = format!("{value:.2}");
+                col.add(Label::new(bold(&number, 19.)).truncate())
+                    .on_hover_text(number);
+            }
+        });
+    });
+}
+
 pub fn show(ui: &mut Ui, app: &mut App) {
     let lang = app.lang;
     title(
@@ -469,21 +532,7 @@ pub fn show(ui: &mut Ui, app: &mut App) {
     } else {
         actions(ui, app);
         if !app.piles.is_empty() {
-            let total: f64 = app.piles.iter().map(|p| p.tonase_basah_t).sum();
-            ui.label(format!(
-                "{}   /   {} {}   /   {total:.2} t {}",
-                app.filename,
-                app.piles.len(),
-                lang.pick(
-                    "stockpile",
-                    if app.piles.len() == 1 {
-                        "stockpile"
-                    } else {
-                        "stockpiles"
-                    }
-                ),
-                lang.pick("basah", "wet")
-            ));
+            stock_summary(ui, app);
             if let Some(edit) = stockpile_table(ui, lang, &app.piles, true) {
                 app.edit = Some(edit);
             }
@@ -500,6 +549,16 @@ pub fn show(ui: &mut Ui, app: &mut App) {
                 if primary(ui, lang.pick("Lanjut ke target   →", "Set target   →")).clicked() {
                     app.page = Page::Target;
                 }
+            if let (Ok(wet), Ok(capacity)) = (app.form.wet.trim().parse::<f64>(), app.form.truck.trim().parse::<f64>())
+                && let Ok(count) = blendrift::domain::trip_count(wet, capacity)
+            {
+                let trips = lang.pick("rit", if count == 1 { "trip" } else { "trips" });
+                let estimate = format!("Target {wet} t   ·   {} {count} {trips} × {capacity} t",lang.pick("Estimasi","Estimated"));
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(Label::new(&estimate).truncate())
+                    .on_hover_text(lang.pick("Estimasi berdasarkan target dan kapasitas truk. Periksa stok dan mutu di Hasil.","Based on target tonnage and truck capacity. Check stock and quality in Results."));
+                });
+            }
             })
         });
     }
@@ -509,6 +568,48 @@ pub fn show(ui: &mut Ui, app: &mut App) {
 mod tests {
     use super::*;
     use std::path::Path;
+
+    #[test]
+    fn ringkasan_stok_dan_estimasi_rit() {
+        let ctx = Context::default();
+        crate::ui::configure(&ctx);
+        let render = |app: &mut App| {
+            let mut output = ctx.run_ui(RawInput::default(), |ui| show(ui, app));
+            output.textures_delta.clear();
+            output
+                .shapes
+                .into_iter()
+                .filter_map(|s| match s.shape {
+                    Shape::Text(t) => Some(t.galley.text().to_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let mut app = App::default();
+        app.load(Path::new("contoh/stockpile.csv"));
+        app.form.wet = "1000".into();
+        app.form.truck = "30".into();
+        let summary = render(&mut app);
+        for text in [
+            "2000.00",
+            "1700.00",
+            "15.00",
+            "47.18",
+            "5.41",
+            "10.94",
+            "Estimasi 33 rit",
+        ] {
+            assert!(summary.contains(text), "{text}");
+        }
+        app.lang = Language::En;
+        app.form.truck.clear();
+        for p in &mut app.piles {
+            p.tonase_basah_t = 0.;
+        }
+        let empty = render(&mut app);
+        assert!(empty.contains("Stock: 0.00 t") && !empty.contains("Estimated"));
+    }
 
     #[test]
     fn edit_validasi_dan_hitung_ulang() -> Result<(), String> {
