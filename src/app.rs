@@ -131,6 +131,16 @@ mod tests {
         app.load(Path::new("salah.xls"));
         assert!(app.stale && app.piles.is_empty() && app.notice.is_some());
         render(&mut app);
+        app.load(Path::new("contoh/stockpile.csv"));
+        app.form.wet = "1e308".into();
+        app.calculate();
+        assert!(app.stale && app.error.is_some());
+        app.form.wet = "1000".into();
+        app.calculate();
+        assert!(!app.stale && app.error.is_none() && app.notice.is_none());
+        assert!(
+            matches!(&app.output, Some(Output { trips: Some(Ok(plan)), .. }) if plan.counts == [16,17])
+        );
     }
 
     #[test]

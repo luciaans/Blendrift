@@ -108,6 +108,32 @@ fn stok_desimal_dan_toleransi() -> TestResult {
 }
 
 #[test]
+fn target_melampaui_rentang_perhitungan_kadar() -> TestResult {
+    let mut p = data()?;
+    p[0].tonase_basah_t = 1e308;
+    let t = Target {
+        wet_t: 1e308,
+        ..target()
+    };
+    assert!(matches!(optimize(&p, &t), Err(Error::Invalid(_))));
+    Ok(())
+}
+
+#[test]
+fn target_sangat_kecil_tetap_proporsional() -> TestResult {
+    let mut p = data()?;
+    let mut t = target();
+    for wet in [1e-10, 1e-300] {
+        t.wet_t = wet;
+        p[0].tonase_basah_t = wet;
+        let r = optimize(&p, &t)?;
+        assert_abs_diff_eq!(r.wet_t / wet, 1., epsilon = 1e-6);
+        assert_abs_diff_eq!(r.amounts[0] / wet, 8. / 17., epsilon = 1e-6);
+    }
+    Ok(())
+}
+
+#[test]
 fn rit_30_t() -> TestResult {
     let p = data()?;
     let t = target();
@@ -117,6 +143,9 @@ fn rit_30_t() -> TestResult {
     assert_eq!(plan.blend.wet_t, 990.);
     assert_eq!(plan.delta_t, -10.);
     assert!(plan.passed);
+    for capacity in [f64::NAN, f64::INFINITY, f64::MIN_POSITIVE, f64::MAX] {
+        assert!(trips(&p, &t, &r.amounts, capacity).is_err());
+    }
     Ok(())
 }
 

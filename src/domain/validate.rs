@@ -3,6 +3,7 @@ use std::collections::HashSet;
 
 pub fn validate(piles: &[Stockpile]) -> Result<(), Error> {
     let mut ids = HashSet::new();
+    let mut total = 0.;
     for (i, p) in piles.iter().enumerate() {
         let invalid = |field, reason| Error::Stockpile {
             row: i + 1,
@@ -16,6 +17,13 @@ pub fn validate(piles: &[Stockpile]) -> Result<(), Error> {
             return Err(invalid(
                 "tonase_basah_t",
                 "harus angka hingga dan tidak negatif",
+            ));
+        }
+        total += p.tonase_basah_t;
+        if !total.is_finite() {
+            return Err(invalid(
+                "tonase_basah_t",
+                "total stok di luar rentang hitung",
             ));
         }
         if !(0.0..100.).contains(&p.kadar_air_pct) {

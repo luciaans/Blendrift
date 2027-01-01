@@ -49,6 +49,13 @@ fn csv_kolom_acak_dan_input_utuh() -> TestResult {
 }
 
 #[test]
+fn csv_total_stok_melampaui_rentang() -> TestResult {
+    let input = format!("{HEADER}\nA,A,1e308,10,50,4,10\nB,B,1e308,20,44,7,12");
+    Fixture::new("csv", input.as_bytes())?.check_error(3, "tonase_basah_t");
+    Ok(())
+}
+
+#[test]
 fn csv_nomor_baris_fisik() -> TestResult {
     for (row, col) in [
         ("A,B,1,0,40,4,10", "id"),
